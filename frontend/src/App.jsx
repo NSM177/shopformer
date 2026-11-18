@@ -61,8 +61,8 @@ export default function App() {
     fps: 0.0,
     people_count: 0,
     window_score: 0.0,
-    threshold: 0.80,
-    k: 2,
+    threshold: 0.5863,
+    k: 3,
     cooldown_sec: 10,
     send_mqtt_alerts: true,
     progress: 0.0,
@@ -84,8 +84,8 @@ export default function App() {
   const [useDirectPort8001, setUseDirectPort8001] = useState(false);
 
   // Config controls state (synced from backend)
-  const [threshold, setThreshold] = useState(0.80);
-  const [kWindows, setKWindows] = useState(2);
+  const [threshold, setThreshold] = useState(0.59);
+  const [kWindows, setKWindows] = useState(3);
   const [cooldownSec, setCooldownSec] = useState(10);
   const [sendMqttAlert, setSendMqttAlert] = useState('yes');
   const [analysisSpeed, setAnalysisSpeed] = useState('realtime'); // 'realtime' | 'fast' | 'stopped'
@@ -99,11 +99,6 @@ export default function App() {
   const [showInlineConfirm, setShowInlineConfirm] = useState(true);
   const [clipTime, setClipTime] = useState({ current: 0, duration: 5 });
   const [uploading, setUploading] = useState(false);
-  const [customVideos, setCustomVideos] = useState([]);
-
-  const availableVideos = useMemo(() => {
-    return [...customVideos, ...PRESET_VIDEOS];
-  }, [customVideos]);
 
   const fileInputRef = useRef(null);
   const videoClipRef = useRef(null);
@@ -302,8 +297,13 @@ export default function App() {
       if (res.ok) {
         setUseDirectPort8001(false);
         setStreamNonce(Date.now());
+      } else {
+        const err = await res.json().catch(() => ({}));
+        window.alert(`Không bắt đầu được nguồn video: ${err.detail || res.status}`);
       }
-    } catch (_e) {}
+    } catch (e) {
+      window.alert(`Không kết nối được dịch vụ pipeline: ${e}`);
+    }
   }
 
   async function handleStopPipeline() {
@@ -340,21 +340,16 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         if (data.path) {
-          const newVid = {
-            path: data.path,
-            label: `Video tải lên: ${data.filename || file.name}`,
-          };
-          setCustomVideos((prev) => [newVid, ...prev.filter((v) => v.path !== data.path)]);
           setSelectedVideoPath(data.path);
           setSourceMode('file');
           await handleStartPipeline('file', data.path);
         }
       } else {
-        const errText = await res.text();
-        alert('Tải file video thất bại: ' + errText);
+        const err = await res.json().catch(() => ({}));
+        window.alert(`Tải video lên thất bại: ${err.detail || res.status}`);
       }
     } catch (e) {
-      alert('Lỗi kết nối khi tải video: ' + (e?.message || e));
+      window.alert(`Tải video lên thất bại: ${e}`);
     } finally {
       setUploading(false);
       setShowSourceModal(false);
@@ -590,6 +585,19 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {/* Ô chọn file dùng chung cho MỌI nút "Tải video" (tab Giám sát, hộp thoại nguồn, tab Phân tích).
+          Trước đây nó nằm trong tab Phân tích nên ở tab khác fileInputRef = null và bấm nút không có tác dụng. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".mp4,.avi,.mov,.mkv,video/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) handleFileUpload(f);
+        }}
+      />
       {/* Hidden static elements to satisfy FastAPI pytest suite */}
       <div id="lock-confirm-modal" style={{ display: 'none' }}>Xác nhận Khóa cửa</div>
       <div id="reset-events-modal" style={{ display: 'none' }}>Xóa tất cả sự kiện</div>
@@ -1502,7 +1510,7 @@ export default function App() {
                     style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {availableVideos.map((pv) => (
+                    {PRESET_VIDEOS.map((pv) => (
                       <button
                         key={pv.path}
                         type="button"
@@ -2035,16 +2043,7 @@ export default function App() {
 
       {showSourceModal && (
         <div className="modal-backdrop" onClick={() => setShowSourceModal(false)}>
-          <div
-            className="modal-card"
-            onClick={(e) => e.stopPropagation()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const f = e.dataTransfer?.files?.[0];
-              if (f) handleFileUpload(f);
-            }}
-          >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '10px' }}>
               {sourceMode === 'rtsp' ? 'Cấu hình luồng RTSP' : 'Chọn video hoặc Tải video lên'}
             </h3>
@@ -2080,8 +2079,8 @@ export default function App() {
               </div>
             ) : (
               <>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px', maxHeight: '280px', overflowY: 'auto' }}>
-                  {availableVideos.map((pv) => (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
+                  {PRESET_VIDEOS.map((pv) => (
                     <button
                       key={pv.path}
                       type="button"
@@ -2089,7 +2088,6 @@ export default function App() {
                       style={{
                         justifyContent: 'flex-start',
                         borderColor: selectedVideoPath === pv.path ? '#4f8ff7' : undefined,
-                        backgroundColor: selectedVideoPath === pv.path ? '#172554' : undefined,
                       }}
                       onClick={() => {
                         setSelectedVideoPath(pv.path);
@@ -2105,11 +2103,10 @@ export default function App() {
                   <button
                     type="button"
                     className="btn btn-blue"
-                    style={{ width: '100%', opacity: uploading ? 0.7 : 1 }}
-                    disabled={uploading}
+                    style={{ width: '100%' }}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    {uploading ? '⏳ Đang tải video lên hệ thống...' : '📤 Tải file video mới từ máy tính (.mp4, .avi, .mov)'}
+                    Tải file video mới từ máy tính (.mp4, .avi, .mov)
                   </button>
                 </div>
               </>
@@ -2156,19 +2153,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-      {/* Global hidden file input so file picker always works from any tab or modal */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".mp4,.avi,.mov,.mkv"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleFileUpload(f);
-          e.target.value = '';
-        }}
-      />
     </div>
   );
 }
