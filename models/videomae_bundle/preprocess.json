@@ -11,7 +11,7 @@
     0.224,
     0.225
   ],
-  "clip_sec": 3.0,
+  "clip_sec": 3,
   "base": "MCG-NJU/videomae-base-finetuned-kinetics",
   "classes": [
     "normal",
@@ -21,7 +21,7 @@
   "crop_square": true,
   "crop_margin": 0.18,
   "mask_others": true,
-  "hop_sec": 1.0,
+  "hop_sec": 1,
   "detector": {
     "weights": "yolov8s.pt",
     "conf": 0.15,

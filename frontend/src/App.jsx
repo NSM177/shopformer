@@ -61,8 +61,8 @@ export default function App() {
     fps: 0.0,
     people_count: 0,
     window_score: 0.0,
-    threshold: 0.5863,
-    k: 3,
+    threshold: 0.80,
+    k: 2,
     cooldown_sec: 10,
     send_mqtt_alerts: true,
     progress: 0.0,
@@ -84,8 +84,8 @@ export default function App() {
   const [useDirectPort8001, setUseDirectPort8001] = useState(false);
 
   // Config controls state (synced from backend)
-  const [threshold, setThreshold] = useState(0.59);
-  const [kWindows, setKWindows] = useState(3);
+  const [threshold, setThreshold] = useState(0.80);
+  const [kWindows, setKWindows] = useState(2);
   const [cooldownSec, setCooldownSec] = useState(10);
   const [sendMqttAlert, setSendMqttAlert] = useState('yes');
   const [analysisSpeed, setAnalysisSpeed] = useState('realtime'); // 'realtime' | 'fast' | 'stopped'
@@ -99,6 +99,11 @@ export default function App() {
   const [showInlineConfirm, setShowInlineConfirm] = useState(true);
   const [clipTime, setClipTime] = useState({ current: 0, duration: 5 });
   const [uploading, setUploading] = useState(false);
+  const [customVideos, setCustomVideos] = useState([]);
+
+  const availableVideos = useMemo(() => {
+    return [...customVideos, ...PRESET_VIDEOS];
+  }, [customVideos]);
 
   const fileInputRef = useRef(null);
   const videoClipRef = useRef(null);
@@ -335,12 +340,21 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         if (data.path) {
+          const newVid = {
+            path: data.path,
+            label: `Video tải lên: ${data.filename || file.name}`,
+          };
+          setCustomVideos((prev) => [newVid, ...prev.filter((v) => v.path !== data.path)]);
           setSelectedVideoPath(data.path);
           setSourceMode('file');
           await handleStartPipeline('file', data.path);
         }
+      } else {
+        const errText = await res.text();
+        alert('Tải file video thất bại: ' + errText);
       }
-    } catch (_e) {
+    } catch (e) {
+      alert('Lỗi kết nối khi tải video: ' + (e?.message || e));
     } finally {
       setUploading(false);
       setShowSourceModal(false);
@@ -1469,16 +1483,6 @@ export default function App() {
                 if (f) handleFileUpload(f);
               }}
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".mp4,.avi,.mov,.mkv"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleFileUpload(f);
-                }}
-              />
               <div className="upload-left">
                 <div className="upload-icon-box">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -1498,7 +1502,7 @@ export default function App() {
                     style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {PRESET_VIDEOS.map((pv) => (
+                    {availableVideos.map((pv) => (
                       <button
                         key={pv.path}
                         type="button"
@@ -2031,7 +2035,16 @@ export default function App() {
 
       {showSourceModal && (
         <div className="modal-backdrop" onClick={() => setShowSourceModal(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const f = e.dataTransfer?.files?.[0];
+              if (f) handleFileUpload(f);
+            }}
+          >
             <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '10px' }}>
               {sourceMode === 'rtsp' ? 'Cấu hình luồng RTSP' : 'Chọn video hoặc Tải video lên'}
             </h3>
@@ -2067,8 +2080,8 @@ export default function App() {
               </div>
             ) : (
               <>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
-                  {PRESET_VIDEOS.map((pv) => (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px', maxHeight: '280px', overflowY: 'auto' }}>
+                  {availableVideos.map((pv) => (
                     <button
                       key={pv.path}
                       type="button"
@@ -2076,6 +2089,7 @@ export default function App() {
                       style={{
                         justifyContent: 'flex-start',
                         borderColor: selectedVideoPath === pv.path ? '#4f8ff7' : undefined,
+                        backgroundColor: selectedVideoPath === pv.path ? '#172554' : undefined,
                       }}
                       onClick={() => {
                         setSelectedVideoPath(pv.path);
@@ -2091,10 +2105,11 @@ export default function App() {
                   <button
                     type="button"
                     className="btn btn-blue"
-                    style={{ width: '100%' }}
+                    style={{ width: '100%', opacity: uploading ? 0.7 : 1 }}
+                    disabled={uploading}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    Tải file video mới từ máy tính (.mp4, .avi, .mov)
+                    {uploading ? '⏳ Đang tải video lên hệ thống...' : '📤 Tải file video mới từ máy tính (.mp4, .avi, .mov)'}
                   </button>
                 </div>
               </>
@@ -2141,6 +2156,19 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Global hidden file input so file picker always works from any tab or modal */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".mp4,.avi,.mov,.mkv"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileUpload(f);
+          e.target.value = '';
+        }}
+      />
     </div>
   );
 }

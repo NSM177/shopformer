@@ -61,6 +61,7 @@ scripts/verify_package.py
 *.pth
 *.onnx
 *.safetensors
+*model_backup*
 
 # Environment variables & secrets
 .env

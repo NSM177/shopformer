@@ -107,7 +107,8 @@ class Predictor:
         self.cal = json.loads((d / "calibration.json").read_text(encoding="utf-8"))
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.model = VideoMAEForVideoClassification.from_pretrained(d / "model").to(self.device).eval()
-        self.pos = int(self.model.config.label2id["shoplifting"])
+        lbl_map = getattr(self.model.config, "label2id", {}) or {}
+        self.pos = int(lbl_map.get("shoplifting", lbl_map.get("LABEL_1", lbl_map.get("crime", 1))))
         self.n_frames = int(self.meta["num_frames"])
         self.size = int(self.meta["size"])
         self.mean, self.std = self.meta["mean"], self.meta["std"]
