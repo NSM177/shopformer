@@ -1,4 +1,16 @@
 services:
+  mediamtx:
+    image: bluenviron/mediamtx:1
+    container_name: shopformer-mediamtx
+    ports:
+      - "8555:8554"
+      - "8889:8889"
+      - "8189:8189/udp"
+    environment:
+      - MTX_WEBRTCADDITIONALHOSTS=${MEDIAMTX_WEBRTC_HOST:-localhost}
+      - "MTX_WEBRTCALLOWORIGINS=*"
+    restart: unless-stopped
+
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: shopformer-mosquitto
@@ -20,6 +32,7 @@ services:
       - MQTT_BROKER_PORT=1883
       - STORE_ID=${STORE_ID:-store_01}
       - PIPELINE_SERVICE_URL=${PIPELINE_SERVICE_URL:-http://pipeline:8001}
+      - EDGE_API_TOKEN=${EDGE_API_TOKEN:-}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
     extra_hosts:
@@ -77,6 +90,7 @@ services:
       - MQTT_BROKER_PORT=1883
       - STORE_ID=${STORE_ID:-store_01}
       - CAM_ID=${CAM_ID:-cam_01}
+      - EDGE_API_TOKEN=${EDGE_API_TOKEN:-}
     volumes:
       - ./data:/app/data
       - ./configs:/app/configs:ro

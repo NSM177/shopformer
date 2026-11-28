@@ -208,6 +208,50 @@ Mở **Terminal 3** — chọn 1 trong 2 luồng suy luận:
 4. Hệ thống phát bản tin `store/store_01/door/cmd` (`QoS 1`) và ghi vào `data/door_audit.log` + bảng `door_logs`.
 5. Cửa chuyển sang `🔒 CỬA ĐANG KHÓA (LOCKED)` và tự động mở lại sau `45` giây, hoặc mở ngay lập tức khi Admin bấm **`🔓 Mở cửa ngay (Ưu tiên)`**.
 
+### Cách 3: Raspberry Pi 4 chạy USB camera + YOLO, server chạy VideoMAE
+
+Luồng này gửi **các crop người 224×224 để server nhận diện hành vi**. Video xem trực tiếp được mã hóa H.264 trên Pi, chuyển qua MediaMTX bằng RTSP rồi phát tới trình duyệt bằng WebRTC; khung YOLO được vẽ riêng trên video để luồng hình không phải chờ suy luận. Pi và máy chủ Windows cần cùng mạng nội bộ.
+
+#### 1. Khởi động server
+
+Tạo API token riêng, giữ lại để cấu hình trên Pi, rồi chạy các service:
+
+```powershell
+$token = [guid]::NewGuid().ToString("N")
+$serverIp = "192.168.1.20" # Thay bằng địa chỉ LAN của máy Windows
+"EDGE_API_TOKEN=$token" | Set-Content -Encoding ascii .env
+"MEDIAMTX_WEBRTC_HOST=$serverIp" | Add-Content -Encoding ascii .env
+docker compose up -d mediamtx mosquitto pipeline dashboard
+```
+
+Đặt `MEDIAMTX_WEBRTC_HOST` thành địa chỉ LAN của máy Windows để trình duyệt tìm được luồng WebRTC. Server đọc model bundle từ `models/videomae_bundle`; API Pi dùng cổng `8001`, RTSP dùng cổng `8555`, còn trình duyệt dùng TCP `8889` và UDP `8189`. Không đặt token trong source code hoặc commit file `.env`. Nếu Windows Firewall đang bật, chỉ cho phép Pi và các thiết bị xem camera đáng tin cậy trên LAN truy cập các cổng này; không mở API trực tiếp ra Internet vì HTTP không mã hóa token.
+
+#### 2. Chép code sang Pi và cài dependencies
+
+Chép repo đã cập nhật sang Pi (không cần chép dataset hay VideoMAE bundle). Raspberry Pi OS 64-bit được khuyến nghị. Tại thư mục repo trên Pi:
+
+```bash
+bash edge/install_pi.sh
+```
+
+Lệnh này cài FFmpeg, tạo `.venv-edge`, cài bản PyTorch CPU-only cho ARM64 cùng OpenCV/Ultralytics, và tắt pip cache để giảm dung lượng tạm. Pi cần Internet lúc cài và tải YOLO weights lần chạy đầu.
+
+#### 3. Chạy edge client
+
+```bash
+export SERVER_URL="http://<IP-LAN-CUA-SERVER>:8001"
+export EDGE_API_TOKEN="<token-vua-tao-tren-server>"
+export CAM_ID="cam_01"
+export STORE_ID="store_01"
+export CAMERA_WIDTH=640
+export CAMERA_HEIGHT=480
+bash edge/run_pi_camera.sh
+```
+
+Script yêu cầu webcam USB `/dev/video0` chạy ở 640×480 mặc định (có thể đổi bằng `CAMERA_WIDTH`/`CAMERA_HEIGHT`), chạy YOLOv8 + ByteTrack ngay trên CPU của Pi, **vẽ trực tiếp Bounding Box và ID người lên từng khung hình (burn-in)**, sau đó mã hóa H.264 và đẩy luồng RTSP lên MediaMTX để trình duyệt xem qua WebRTC với độ trễ siêu thấp và **đồng bộ vị trí khung 100% (không bị lệch hay trôi)**. Đồng thời, Pi trích xuất các clip crop người 16 khung 224×224 gửi lên Server qua HTTP API để chấm điểm VideoMAE. Khi có cảnh báo, Dashboard đọc lặp câu **“Phát hiện có trộm”** qua loa của máy tính đang mở Dashboard; âm thanh tiếp tục cho đến khi admin bấm **TẮT CẢNH BÁO**. Pi không phát âm thanh và không cần nối còi vào GPIO. Cảnh báo vẫn cần admin xem xét; `auto_lock` mặc định không tự khóa cửa.
+
+Nếu `pip install ultralytics` báo không có PyTorch wheel tương thích, hãy xác nhận Pi đang chạy OS 64-bit và gửi lại thông báo lỗi; bước này phụ thuộc kiến trúc OS/Python trên Pi và chưa thể kiểm chứng từ máy hiện tại.
+
 ---
 
 ## 5. Báo cáo Trung thực về Những gì Đã & Chưa Kiểm thử được

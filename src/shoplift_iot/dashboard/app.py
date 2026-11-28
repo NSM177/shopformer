@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from contextlib import asynccontextmanager
 import json
+import logging
 import os
 from pathlib import Path
 import time
@@ -31,12 +32,18 @@ from shoplift_iot.messaging.mqtt_pub import MQTTPublisher
 from shoplift_iot.messaging.telegram_bot import TelegramAlertBot
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "index.html"
+logger = logging.getLogger(__name__)
 
 
 class DecisionRequest(BaseModel):
     """Request body for updating human review decision on an alert event."""
 
     decision: str
+
+
+class AlertAcknowledgeRequest(BaseModel):
+    cam_id: str
+    event_id: str
 
 
 class EventCreateRequest(BaseModel):
@@ -293,6 +300,8 @@ def create_app(
     broker_host = os.environ.get("MQTT_BROKER_HOST", str(cfg.mqtt["broker_host"]))
     broker_port = int(os.environ.get("MQTT_BROKER_PORT", cfg.mqtt["broker_port"]))
     store_id = os.environ.get("STORE_ID", str(cfg.mqtt.get("store_id", "store_01")))
+    pipeline_service_url = os.environ.get("PIPELINE_SERVICE_URL", "http://localhost:8001").rstrip("/")
+    edge_api_token = os.environ.get("EDGE_API_TOKEN")
 
     db = EventDatabase(db_path)
 
@@ -426,13 +435,56 @@ def create_app(
         return {"status": "deleted", "event_id": event_id}
 
     @app.post("/api/events/{event_id}/decision")
-    def update_decision(event_id: str, req: DecisionRequest) -> dict[str, Any]:
+    async def update_decision(event_id: str, req: DecisionRequest) -> dict[str, Any]:
         if req.decision not in ("confirmed", "ignored"):
             raise HTTPException(status_code=400, detail="Decision must be 'confirmed' or 'ignored'")
         updated = db.update_decision(event_id, req.decision)
         if updated is None:
             raise HTTPException(status_code=404, detail=f"Event '{event_id}' not found")
         return {"event": updated}
+
+    @app.get("/api/alert/status")
+    async def get_alert_status(cam_id: str) -> dict[str, Any]:
+        if not edge_api_token:
+            raise HTTPException(status_code=503, detail="EDGE_API_TOKEN chưa được cấu hình.")
+        if httpx is None:
+            raise HTTPException(status_code=503, detail="Dashboard chưa cài thư viện httpx.")
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                response = await client.get(
+                    f"{pipeline_service_url}/api/edge/alert/status",
+                    headers={"X-API-Key": edge_api_token},
+                    params={"store_id": store_id, "cam_id": cam_id},
+                )
+                response.raise_for_status()
+                return response.json()
+        except httpx.HTTPError as exc:
+            logger.exception("Không lấy được trạng thái cảnh báo.")
+            raise HTTPException(status_code=502, detail="Không lấy được trạng thái cảnh báo.") from exc
+
+    @app.post("/api/alert/ack")
+    async def acknowledge_alert(req: AlertAcknowledgeRequest) -> dict[str, Any]:
+        if not edge_api_token:
+            raise HTTPException(status_code=503, detail="EDGE_API_TOKEN chưa được cấu hình.")
+        if httpx is None:
+            raise HTTPException(status_code=503, detail="Dashboard chưa cài thư viện httpx.")
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                response = await client.post(
+                    f"{pipeline_service_url}/api/edge/alert/ack",
+                    headers={"X-API-Key": edge_api_token},
+                    json={
+                        "store_id": store_id,
+                        "cam_id": req.cam_id,
+                        "event_id": req.event_id,
+                    },
+                )
+                response.raise_for_status()
+                result = response.json()
+        except httpx.HTTPError as exc:
+            logger.exception("Không xác nhận tắt được cảnh báo.")
+            raise HTTPException(status_code=502, detail="Không xác nhận tắt được cảnh báo.") from exc
+        return result
 
     @app.get("/api/door/status")
     def get_door_status(limit_logs: int = 20) -> dict[str, Any]:
@@ -506,8 +558,6 @@ def create_app(
             _stream_mp4_as_mjpeg(target),
             media_type="multipart/x-mixed-replace; boundary=frame",
         )
-
-    pipeline_service_url = os.environ.get("PIPELINE_SERVICE_URL", "http://localhost:8001").rstrip("/")
 
     @app.get("/api/pipeline/stream/{cam_id}.mjpg")
     async def proxy_pipeline_stream(cam_id: str) -> StreamingResponse:

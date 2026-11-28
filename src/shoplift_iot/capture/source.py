@@ -33,6 +33,7 @@ class VideoSource:
         max_reconnect_attempts: int = 3,
         reconnect_delay_seconds: float = 1.0,
         capture_factory: Callable[[str | int], Any] | None = None,
+        resolution: tuple[int, int] | None = None,
     ) -> None:
         """Initialize video source.
 
@@ -44,6 +45,7 @@ class VideoSource:
             max_reconnect_attempts: Maximum consecutive reconnect attempts before giving up.
             reconnect_delay_seconds: Seconds to wait between reconnect attempts.
             capture_factory: Optional custom factory (default `cv2.VideoCapture`) for testing.
+            resolution: Requested capture resolution as `(width, height)`.
         """
         if isinstance(source, Path):
             self.source: str | int = str(source)
@@ -61,6 +63,9 @@ class VideoSource:
         )
         self.max_reconnect_attempts = max(0, int(max_reconnect_attempts))
         self.reconnect_delay_seconds = max(0.0, float(reconnect_delay_seconds))
+        if resolution is not None and (resolution[0] <= 0 or resolution[1] <= 0):
+            raise ValueError("resolution dimensions must be positive.")
+        self.resolution = resolution
         self._capture_factory = capture_factory or cv2.VideoCapture
         self._cap: Any | None = None
         self.src_fps: float = self.target_fps
@@ -73,6 +78,10 @@ class VideoSource:
         self._cap = self._capture_factory(self.source)
         if not self._cap.isOpened():
             raise RuntimeError(f"Cannot open video source: {self.source}")
+
+        if self.resolution is not None:
+            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.resolution[0])
+            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.resolution[1])
 
         raw_fps = float(self._cap.get(cv2.CAP_PROP_FPS))
         self.src_fps = raw_fps if (raw_fps > 0 and raw_fps < 240) else self.target_fps
@@ -156,6 +165,7 @@ class VideoSource:
 def load_source_from_config(
     config_or_path: Path | str | AppConfig | Mapping[str, Any],
     source: str | int | Path,
+    resolution: tuple[int, int] | None = None,
 ) -> VideoSource:
     """Create a VideoSource using target_fps and reconnect settings from application configuration."""
     cfg = load_app_config(config_or_path)
@@ -166,6 +176,7 @@ def load_source_from_config(
         target_fps=target_fps,
         max_reconnect_attempts=int(pipe_cfg.get("max_reconnect_attempts", 3)),
         reconnect_delay_seconds=float(pipe_cfg.get("reconnect_delay_seconds", 1.0)),
+        resolution=resolution,
     )
 
 

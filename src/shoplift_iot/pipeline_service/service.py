@@ -143,6 +143,7 @@ class PipelineManager:
         # Runtime state
         self._state_lock = threading.Lock()
         self._frame_lock = threading.Lock()
+        self._edge_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._worker_thread: threading.Thread | None = None
         self._inference_queue: queue.Queue[Any] = queue.Queue(maxsize=3)
@@ -171,6 +172,11 @@ class PipelineManager:
         self.mqtt_client: Any | None = None
         self.cam_id: str = "cam_01"
         self.store_id: str = "store_01"
+        self._edge_sessions: dict[tuple[str, str], dict[str, Any]] = {}
+        self._edge_preview_sessions: dict[tuple[str, str], dict[str, Any]] = {}
+        self._edge_detections: dict[tuple[str, str], dict[str, Any]] = {}
+        self._edge_alert_states: dict[tuple[str, str], dict[str, Any]] = {}
+        self._edge_publishers: dict[tuple[str, str], Any] = {}
 
     def _get_bundle_mtime(self) -> float:
         """Return max mtime of key bundle files to detect hot model updates."""
@@ -181,8 +187,8 @@ class PipelineManager:
                 mtimes.append(p.stat().st_mtime)
         return max(mtimes) if mtimes else 0.0
 
-    def _ensure_models_loaded(self) -> None:
-        """Lazy load or reload predictor if bundle files changed, and load YOLO tracker."""
+    def _ensure_models_loaded(self, load_tracker: bool = True) -> None:
+        """Lazy load or reload predictor if bundle files changed, and optionally load YOLO."""
         missing = verify_bundle_files(self.bundle_dir)
         if missing:
             raise FileNotFoundError(f"Thiếu file trong bundle {self.bundle_dir}: {', '.join(missing)}")
@@ -200,9 +206,394 @@ class PipelineManager:
             if "smooth_windows" in cal:
                 self.smooth_windows = max(1, int(cal["smooth_windows"]))
 
-        if self.tracker is None:
+        if load_tracker and self.tracker is None:
             logger.info("Đang nạp tracker từ cấu hình...")
             self.tracker = load_tracker_from_config(self.cfg)
+
+    def get_edge_contract(self) -> dict[str, Any]:
+        """Return the input contract the edge camera must use for VideoMAE clips."""
+        with self._edge_lock:
+            self._ensure_models_loaded(load_tracker=False)
+            meta = getattr(self.predictor, "meta", {}) or {}
+            pc_cfg = self.cfg.person_clips
+            return {
+                "num_frames": int(self.predictor.n_frames),
+                "frame_size": int(self.predictor.size),
+                "clip_sec": float(getattr(self.predictor, "clip_sec", pc_cfg.get("clip_sec", 3.0))),
+                "hop_sec": float(meta.get("hop_sec", pc_cfg.get("hop_sec", 1.0))),
+                "target_fps": float(self.cfg.video.get("target_fps", 15)),
+                "margin_ratio": float(meta.get("crop_margin", pc_cfg.get("margin_ratio", 0.18))),
+                "square": bool(meta.get("crop_square", pc_cfg.get("square", True))),
+                "mask_others": bool(meta.get("mask_others", pc_cfg.get("mask_others", True))),
+                "min_span_ratio": float(pc_cfg.get("min_span_ratio", 0.8)),
+                # The Pi only buffers frames for which YOLO completed inference.
+                # Require two observations across the temporal window; the edge
+                # buffer uniformly resamples them to the model's required length.
+                "min_frames": min(2, max(1, int(pc_cfg.get("min_frames", 16)))),
+                "stale_sec": float(pc_cfg.get("stale_sec", 5.0)),
+            }
+
+    def process_edge_clip(
+        self,
+        *,
+        frames_rgb: np.ndarray,
+        cam_id: str,
+        store_id: str,
+        track_id: int,
+        session_id: str,
+        window_id: str,
+        start_ts: float,
+        end_ts: float,
+    ) -> dict[str, Any]:
+        """Score one Pi-generated person clip and apply the existing alert state machine."""
+        with self._edge_lock:
+            self._ensure_models_loaded(load_tracker=False)
+            expected_shape = (
+                int(self.predictor.n_frames),
+                int(self.predictor.size),
+                int(self.predictor.size),
+                3,
+            )
+            if frames_rgb.dtype != np.uint8 or frames_rgb.shape != expected_shape:
+                raise ValueError(f"Clip must be uint8 RGB with shape {expected_shape}.")
+
+            camera_key = (store_id, cam_id)
+            session = self._edge_sessions.get(camera_key)
+            if session is None or session["session_id"] != session_id:
+                session = {
+                    "session_id": session_id,
+                    "last_seen": time.monotonic(),
+                    "state_machine": DecisionStateMachine(
+                        threshold=self.threshold,
+                        consecutive_k=self.consecutive_k,
+                        cooldown_sec=self.cooldown_sec,
+                        wait_admin_sec=self.wait_admin_sec,
+                        default_ttl_sec=int(self.cfg.door.get("default_ttl_sec", 45)),
+                        auto_lock=bool(self.cfg.alerting.get("auto_lock", False)),
+                        cam_id=cam_id,
+                    ),
+                    "score_history": {},
+                    "seen_windows": collections.OrderedDict(),
+                }
+                self._edge_sessions[camera_key] = session
+                self._get_edge_publisher(camera_key, store_id, cam_id)
+
+            session["last_seen"] = time.monotonic()
+            if camera_key not in self._edge_publishers:
+                self._get_edge_publisher(camera_key, store_id, cam_id)
+            seen_windows = session["seen_windows"]
+            if window_id in seen_windows:
+                return {**seen_windows[window_id], "duplicate": True}
+
+            raw_score = float(self.predictor.predict(frames_rgb))
+            score_history = session["score_history"]
+            history = score_history.get(track_id)
+            if history is None:
+                history = collections.deque(maxlen=max(1, int(self.smooth_windows)))
+                score_history[track_id] = history
+            history.append(raw_score)
+            score = float(sum(history) / len(history))
+            now = time.monotonic()
+            state_machine = session["state_machine"]
+            state_machine.threshold = self.threshold
+            state_machine.consecutive_k = self.consecutive_k
+            state_machine.cooldown_sec = self.cooldown_sec
+
+            def save_alert_clip(event_id: str) -> str:
+                from shoplift_iot.vision.person_clips import PersonClipWindow, save_person_clip_mp4
+
+                clips_dir = self.project_root / self.cfg.paths.get("clips_dir", "data/clips")
+                clips_dir.mkdir(parents=True, exist_ok=True)
+                clip_path = clips_dir / f"{store_id}_{cam_id}_{event_id}.mp4"
+                window = PersonClipWindow(
+                    track_id=track_id,
+                    start_ts=start_ts,
+                    end_ts=end_ts,
+                    frames_rgb=frames_rgb,
+                    bbox_xywh=np.zeros(4, dtype=np.float32),
+                )
+                save_person_clip_mp4(window, clip_path, fps=15.0, use_uniform_rgb=True)
+                try:
+                    return clip_path.resolve().relative_to(self.project_root.resolve()).as_posix()
+                except ValueError:
+                    return clip_path.as_posix()
+
+            output = state_machine.update_score(
+                track_id=track_id,
+                score=score,
+                now=now,
+                clip_saver=save_alert_clip,
+            )
+            result: dict[str, Any] = {
+                "status": "scored",
+                "cam_id": cam_id,
+                "track_id": track_id,
+                "window_id": window_id,
+                "score": round(score, 6),
+                "threshold": round(self.threshold, 6),
+                "state": output.state.value,
+                "consecutive_windows": output.consecutive_windows,
+                "alert": None,
+                "duplicate": False,
+            }
+
+            if output.alert_event is not None:
+                alert = output.alert_event.to_dict()
+                result["alert"] = alert
+                self._edge_alert_states[camera_key] = {
+                    "event_id": output.alert_event.event_id,
+                    "active": True,
+                    "dismissed": False,
+                }
+                publisher = self._get_edge_publisher(camera_key, store_id, cam_id)
+                if self.send_mqtt_alerts and not publisher.publish_event(output.alert_event):
+                    logger.error("Không gửi được cảnh báo MQTT từ Pi camera %s.", cam_id)
+
+            seen_windows[window_id] = result
+            while len(seen_windows) > 256:
+                seen_windows.popitem(last=False)
+
+            with self._state_lock:
+                self.cam_id = cam_id
+                self.store_id = store_id
+                self.is_running = True
+                self.state = "RUNNING"
+                self.error_message = None
+                self.source_info = {
+                    "type": "edge",
+                    "source": "Raspberry Pi edge inference",
+                    "cam_id": cam_id,
+                    "store_id": store_id,
+                }
+                self.window_score = score
+                self.streak = output.consecutive_windows
+                self.scores_history.append(
+                    {
+                        "ts": time.time(),
+                        "time_sec": round(end_ts, 2),
+                        "track_id": track_id,
+                        "cam_id": cam_id,
+                        "score": round(score, 4),
+                        "state": output.state.value,
+                        "streak": output.consecutive_windows,
+                    }
+                )
+
+            return result
+
+    def update_edge_frame(
+        self,
+        *,
+        frame_jpeg: bytes,
+        cam_id: str,
+        store_id: str,
+        session_id: str,
+        people_count: int,
+        preview_fps: float,
+        detections: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Publish the latest Pi preview frame and its detection overlay data."""
+        camera_key = (store_id, cam_id)
+        now = time.monotonic()
+        with self._edge_lock:
+            previous = self._edge_preview_sessions.get(camera_key)
+            if previous is not None and previous["session_id"] != session_id:
+                old_session = self._edge_sessions.get(camera_key)
+                if old_session is not None and old_session["session_id"] == previous["session_id"]:
+                    self._edge_sessions.pop(camera_key, None)
+                self._edge_detections.pop(camera_key, None)
+                old_publisher = self._edge_publishers.pop(camera_key, None)
+                if old_publisher is not None:
+                    old_publisher.close()
+
+            self._edge_preview_sessions[camera_key] = {
+                "session_id": session_id,
+                "last_seen": now,
+            }
+            self._edge_detections[camera_key] = {
+                "session_id": session_id,
+                "updated_at": time.time(),
+                "last_seen": now,
+                "detections": [dict(item) for item in detections],
+            }
+            edge_session = self._edge_sessions.get(camera_key)
+            if edge_session is not None and edge_session["session_id"] == session_id:
+                edge_session["last_seen"] = now
+
+            if camera_key not in self._edge_publishers:
+                self._get_edge_publisher(camera_key, store_id, cam_id)
+
+            with self._frame_lock:
+                self.latest_jpeg = frame_jpeg
+
+            with self._state_lock:
+                self.cam_id = cam_id
+                self.store_id = store_id
+                self.is_running = True
+                self.state = "RUNNING"
+                self.error_message = None
+                self.source_info = {
+                    "type": "edge",
+                    "source": "Raspberry Pi edge inference",
+                    "cam_id": cam_id,
+                    "store_id": store_id,
+                }
+                self.fps = preview_fps
+                self.people_count = people_count
+
+        return {
+            "status": "preview_updated",
+            "cam_id": cam_id,
+            "people_count": people_count,
+        }
+
+    def acknowledge_edge_alert(
+        self,
+        store_id: str,
+        cam_id: str,
+        event_id: str,
+    ) -> bool:
+        """Acknowledge the active alert only when its event matches."""
+        camera_key = (store_id, cam_id)
+        with self._edge_lock:
+            current = self._edge_alert_states.get(camera_key)
+            if current is None or current["event_id"] != event_id or current["dismissed"]:
+                return False
+            current["active"] = False
+            current["dismissed"] = True
+            return True
+
+    def get_edge_alert_status(self, store_id: str, cam_id: str) -> dict[str, Any]:
+        """Return the current alert status for dashboard audio controls."""
+        with self._edge_lock:
+            current = self._edge_alert_states.get((store_id, cam_id))
+            available = current is not None and not bool(current.get("dismissed", False))
+            return {
+                "store_id": store_id,
+                "cam_id": cam_id,
+                "event_id": current["event_id"] if available else None,
+                "active": bool(current["active"]) if available else False,
+                "available": available,
+            }
+
+    def get_edge_detections(
+        self,
+        store_id: str,
+        cam_id: str,
+        stale_after_sec: float = 2.0,
+    ) -> dict[str, Any]:
+        """Return recent normalized detection boxes for the WebRTC video overlay."""
+        camera_key = (store_id, cam_id)
+        with self._edge_lock:
+            current = self._edge_detections.get(camera_key)
+            if current is None or time.monotonic() - float(current["last_seen"]) > stale_after_sec:
+                return {"store_id": store_id, "cam_id": cam_id, "detections": [], "updated_at": None}
+            return {
+                "store_id": store_id,
+                "cam_id": cam_id,
+                "detections": [dict(item) for item in current["detections"]],
+                "updated_at": current["updated_at"],
+            }
+
+    def _get_edge_publisher(self, camera_key: tuple[str, str], store_id: str, cam_id: str) -> Any:
+        """Create and cache an MQTT publisher for one edge camera."""
+        publisher = self._edge_publishers.get(camera_key)
+        if publisher is None:
+            from shoplift_iot.messaging.mqtt_pub import MQTTPublisher
+
+            mqtt_cfg = self.cfg.mqtt
+            publisher = MQTTPublisher(
+                broker_host=os.environ.get("MQTT_BROKER_HOST")
+                or str(mqtt_cfg.get("broker_host", "localhost")),
+                broker_port=int(os.environ.get("MQTT_BROKER_PORT") or mqtt_cfg.get("broker_port", 1883)),
+                store_id=store_id,
+                cam_id=cam_id,
+                topic_template=str(mqtt_cfg.get("topic_template", "store/{store_id}/cam/{cam_id}/alert")),
+                status_topic_template=str(
+                    mqtt_cfg.get("status_topic_template", "store/{store_id}/cam/{cam_id}/status")
+                ),
+                keepalive=int(mqtt_cfg.get("keepalive", 60)),
+            )
+            self._edge_publishers[camera_key] = publisher
+        return publisher
+
+    def close_edge_publishers(self) -> None:
+        """Publish offline status and close MQTT clients used by edge cameras."""
+        with self._edge_lock:
+            for publisher in self._edge_publishers.values():
+                publisher.close()
+            self._edge_publishers.clear()
+
+    def expire_edge_sessions(self, stale_after_sec: float = 30.0) -> None:
+        """Close edge camera MQTT status after clips stop arriving."""
+        now = time.monotonic()
+        with self._edge_lock:
+            expired_previews = [
+                key
+                for key, preview in self._edge_preview_sessions.items()
+                if now - float(preview["last_seen"]) > stale_after_sec
+            ]
+            for key in expired_previews:
+                self._edge_preview_sessions.pop(key, None)
+                self._edge_detections.pop(key, None)
+            expired_sessions = [
+                key
+                for key, session in self._edge_sessions.items()
+                if now - float(session["last_seen"]) > stale_after_sec
+            ]
+            for key in expired_sessions:
+                self._edge_sessions.pop(key, None)
+                if key in self._edge_preview_sessions:
+                    continue
+                publisher = self._edge_publishers.pop(key, None)
+                if publisher is not None:
+                    publisher.close()
+            for key in expired_previews:
+                if key in self._edge_sessions:
+                    continue
+                publisher = self._edge_publishers.pop(key, None)
+                if publisher is not None:
+                    publisher.close()
+            any_active = bool(self._edge_sessions or self._edge_preview_sessions)
+
+        if not any_active:
+            with self._state_lock:
+                if self.source_info.get("type") == "edge":
+                    self.is_running = False
+                    self.state = "stopped"
+            with self._frame_lock:
+                self.latest_jpeg = create_placeholder_frame("Pi camera preview offline")
+
+    def mark_edge_offline(self, store_id: str, cam_id: str, session_id: str) -> bool:
+        """Mark one matching edge-client session offline without affecting a newer session."""
+        camera_key = (store_id, cam_id)
+        with self._edge_lock:
+            session = self._edge_sessions.get(camera_key)
+            preview = self._edge_preview_sessions.get(camera_key)
+            matching_session = session is not None and session["session_id"] == session_id
+            matching_preview = preview is not None and preview["session_id"] == session_id
+            if not matching_session and not matching_preview:
+                return False
+            if matching_session:
+                self._edge_sessions.pop(camera_key, None)
+            if matching_preview:
+                self._edge_preview_sessions.pop(camera_key, None)
+                self._edge_detections.pop(camera_key, None)
+            publisher = self._edge_publishers.pop(camera_key, None)
+            if publisher is not None:
+                publisher.close()
+            any_active = bool(self._edge_sessions or self._edge_preview_sessions)
+
+        if not any_active:
+            with self._state_lock:
+                if (
+                    self.source_info.get("type") == "edge"
+                    and self.source_info.get("cam_id") == cam_id
+                    and self.source_info.get("store_id") == store_id
+                ):
+                    self.is_running = False
+                    self.state = "stopped"
+        return True
 
     def update_config(
         self,
@@ -436,6 +827,7 @@ class PipelineManager:
         """Return history of scores, optionally filtered by since timestamp."""
         with self._state_lock:
             records = list(self.scores_history)
+            records = [r for r in records if r.get("cam_id", self.cam_id) == cam_id]
             if since is not None:
                 records = [r for r in records if r["ts"] > since]
             return {

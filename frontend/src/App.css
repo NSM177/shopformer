@@ -351,6 +351,13 @@ body {
   gap: 7px;
 }
 
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  box-shadow: none;
+  transform: none;
+}
+
 .btn-start {
   background: var(--green-btn);
   color: #ffffff;

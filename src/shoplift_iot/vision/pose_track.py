@@ -32,6 +32,7 @@ class PoseTracker:
         device: str = "cuda:0",
         yolo_instance: Any | None = None,
         max_coast_frames: int = 15,
+        imgsz: int = 640,
     ) -> None:
         """Initialize YOLOv8 + ByteTrack tracker with optional Kalman bbox coasting on short misses."""
         # Tìm trọng số: đường dẫn trong config -> cùng tên ở gốc project (Docker tải sẵn vào /app) ->
@@ -48,6 +49,7 @@ class PoseTracker:
         self.tracker_config = str(trk_candidate) if trk_candidate.exists() else tracker_config
         self.conf_threshold = float(conf_threshold)
         self.iou_threshold = float(iou_threshold)
+        self.imgsz = int(imgsz)
         self.device = _resolve_device(device)
         self._model = yolo_instance
         self.max_coast_frames = max(0, int(max_coast_frames))
@@ -94,6 +96,7 @@ class PoseTracker:
             classes=[0],
             conf=self.conf_threshold,
             iou=self.iou_threshold,
+            imgsz=self.imgsz,
             device=self.device,
             verbose=False,
         )
@@ -188,6 +191,7 @@ def load_tracker_from_config(
         device=str(pt_cfg["device"]),
         yolo_instance=yolo_instance,
         max_coast_frames=int(pt_cfg.get("max_coast_frames", 15)),
+        imgsz=int(pt_cfg.get("imgsz", 640)),
     )
 
 
@@ -222,4 +226,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

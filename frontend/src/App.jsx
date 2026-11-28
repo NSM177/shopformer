@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import './webrtc.css';
 
 const PRESET_VIDEOS = [
   { path: 'data/theft_overhead_cctv.mp4', label: 'Camera CCTV góc cao: Ăn trộm quầy hàng (theft_overhead_cctv.mp4)' },
@@ -36,6 +37,104 @@ function shortEventId(eid) {
 function clipFileName(clipPath) {
   if (!clipPath) return '';
   return String(clipPath).replace(/\\/g, '/').split('/').pop() || '';
+}
+
+function waitForIceGatheringComplete(peerConnection) {
+  if (peerConnection.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timeout);
+      peerConnection.removeEventListener('icegatheringstatechange', onStateChange);
+      resolve();
+    };
+    const onStateChange = () => {
+      if (peerConnection.iceGatheringState === 'complete') finish();
+    };
+    const timeout = setTimeout(finish, 5000);
+    peerConnection.addEventListener('icegatheringstatechange', onStateChange);
+  });
+}
+
+function WebRTCPlayer({ camId, storeId }) {
+  const videoRef = useRef(null);
+  const [connectionState, setConnectionState] = useState('connecting');
+  const [connectionError, setConnectionError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    let peerConnection;
+    let sessionUrl;
+
+    async function connect() {
+      try {
+        const host = window.location.hostname || 'localhost';
+        const whepUrl = `http://${host}:8889/${encodeURIComponent(camId)}/whep`;
+        peerConnection = new RTCPeerConnection();
+        peerConnection.addTransceiver('video', { direction: 'recvonly' });
+        peerConnection.ontrack = (event) => {
+          if (!active || !videoRef.current) return;
+          videoRef.current.srcObject = event.streams[0] || new MediaStream([event.track]);
+          videoRef.current.play().catch((error) => {
+            if (!active) return;
+            setConnectionState('error');
+            setConnectionError(error.message || 'Trình duyệt không phát được video WebRTC.');
+          });
+          setConnectionState('connected');
+        };
+        peerConnection.onconnectionstatechange = () => {
+          if (!active) return;
+          if (peerConnection.connectionState === 'connected') {
+            setConnectionState('connected');
+            setConnectionError('');
+          } else if (peerConnection.connectionState === 'failed') {
+            setConnectionState('error');
+            setConnectionError('Mất kết nối WebRTC. Kiểm tra mạng LAN và cổng UDP 8189.');
+          }
+        };
+
+        const offer = await peerConnection.createOffer();
+        await peerConnection.setLocalDescription(offer);
+        await waitForIceGatheringComplete(peerConnection);
+        const response = await fetch(whepUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/sdp' },
+          body: peerConnection.localDescription.sdp,
+        });
+        if (!response.ok) throw new Error(`WebRTC server trả về HTTP ${response.status}.`);
+        const answer = await response.text();
+        const location = response.headers.get('Location');
+        if (location) sessionUrl = new URL(location, whepUrl).toString();
+        await peerConnection.setRemoteDescription({ type: 'answer', sdp: answer });
+      } catch (error) {
+        if (!active) return;
+        setConnectionState('error');
+        setConnectionError(error.message || 'Không thể kết nối luồng WebRTC.');
+      }
+    }
+
+    connect();
+    return () => {
+      active = false;
+      if (peerConnection) peerConnection.close();
+      if (videoRef.current) videoRef.current.srcObject = null;
+      if (sessionUrl) {
+        fetch(sessionUrl, { method: 'DELETE' }).catch((error) => {
+          console.warn('Không đóng được phiên WebRTC:', error);
+        });
+      }
+    };
+  }, [camId]);
+
+  return (
+    <div className="webrtc-player">
+      <video ref={videoRef} className="webrtc-player__video" autoPlay muted playsInline />
+      {connectionState !== 'connected' && (
+        <div className={`webrtc-player__message ${connectionState === 'error' ? 'is-error' : ''}`}>
+          {connectionState === 'error' ? connectionError : 'Đang kết nối video WebRTC…'}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function App() {
@@ -99,9 +198,19 @@ export default function App() {
   const [showInlineConfirm, setShowInlineConfirm] = useState(true);
   const [clipTime, setClipTime] = useState({ current: 0, duration: 5 });
   const [uploading, setUploading] = useState(false);
+  const [alertState, setAlertState] = useState({
+    active: false,
+    available: false,
+    event_id: null,
+    cam_id: null,
+    connected: false,
+  });
+  const [alertBusy, setAlertBusy] = useState(false);
+  const [alertError, setAlertError] = useState('');
 
   const fileInputRef = useRef(null);
   const videoClipRef = useRef(null);
+  const locallyDismissedAlertRef = useRef(null);
 
   const streamUrl = useMemo(() => {
     const host = window.location.hostname || 'localhost';
@@ -111,6 +220,18 @@ export default function App() {
     }
     return `/api/pipeline/stream/${camId}.mjpg?t=${streamNonce}`;
   }, [pipelineStatus.cam_id, streamNonce, useDirectPort8001]);
+  const liveStream = (alt) => pipelineStatus.source_type === 'edge'
+    ? <WebRTCPlayer key={`${pipelineStatus.store_id}-${pipelineStatus.cam_id}`} camId={pipelineStatus.cam_id || 'cam_01'} storeId={pipelineStatus.store_id || 'store_01'} />
+    : (
+      <img
+        src={streamUrl}
+        alt={alt}
+        className="live-stream-img"
+        onError={() => {
+          if (!useDirectPort8001) setUseDirectPort8001(true);
+        }}
+      />
+    );
 
   // Poll backend APIs every 1.2s
   useEffect(() => {
@@ -118,11 +239,13 @@ export default function App() {
 
     async function fetchAll() {
       try {
-        const [evRes, doorRes, pipeRes, scRes] = await Promise.allSettled([
+        const camId = pipelineStatus.cam_id || 'cam_01';
+        const [evRes, doorRes, pipeRes, scRes, alertRes] = await Promise.allSettled([
           fetch('/api/events?limit=100'),
           fetch('/api/door/status?limit_logs=30'),
           fetch('/api/pipeline/status'),
-          fetch('/api/pipeline/scores/cam_01'),
+          fetch(`/api/pipeline/scores/${encodeURIComponent(camId)}`),
+          fetch(`/api/alert/status?cam_id=${encodeURIComponent(camId)}`),
         ]);
 
         if (!mounted) return;
@@ -162,6 +285,23 @@ export default function App() {
             setScoreHistory(data.scores);
           }
         }
+
+        if (alertRes.status === 'fulfilled' && alertRes.value.ok) {
+          const data = await alertRes.value.json();
+          if (locallyDismissedAlertRef.current !== data.event_id) {
+            locallyDismissedAlertRef.current = null;
+          }
+          const dismissedLocally = locallyDismissedAlertRef.current === data.event_id;
+          setAlertState({
+            active: !dismissedLocally && Boolean(data.active),
+            available: !dismissedLocally && Boolean(data.available),
+            event_id: data.event_id || null,
+            cam_id: data.cam_id || camId,
+            connected: true,
+          });
+        } else {
+          setAlertState((prev) => ({ ...prev, connected: false }));
+        }
       } catch (_err) {
         // Keep last state on transient error
       }
@@ -173,7 +313,50 @@ export default function App() {
       mounted = false;
       clearInterval(timer);
     };
-  }, [configSynced]);
+  }, [configSynced, pipelineStatus.cam_id]);
+
+  useEffect(() => {
+    if (!alertState.active || !alertState.available || !alertState.event_id) return undefined;
+    setAlertError('');
+
+    if (
+      typeof window === 'undefined'
+      || !window.speechSynthesis
+      || typeof window.SpeechSynthesisUtterance !== 'function'
+    ) {
+      setAlertError('Trình duyệt không hỗ trợ phát thông báo giọng nói.');
+      return undefined;
+    }
+
+    let stopped = false;
+    let nextAnnouncementTimer;
+    const speakAnnouncement = () => {
+      if (stopped) return;
+      const announcement = new window.SpeechSynthesisUtterance('Phát hiện có trộm');
+      announcement.lang = 'vi-VN';
+      announcement.onend = () => {
+        if (!stopped) nextAnnouncementTimer = window.setTimeout(speakAnnouncement, 1000);
+      };
+      announcement.onerror = (event) => {
+        if (!stopped && event.error !== 'canceled') {
+          setAlertError('Không phát được thông báo qua loa máy tính. Hãy kiểm tra âm lượng và cài đặt âm thanh của trình duyệt.');
+        }
+      };
+
+      try {
+        window.speechSynthesis.speak(announcement);
+      } catch (error) {
+        setAlertError(`Không phát được thông báo giọng nói: ${error.message}`);
+      }
+    };
+
+    speakAnnouncement();
+    return () => {
+      stopped = true;
+      window.clearTimeout(nextAnnouncementTimer);
+      window.speechSynthesis.cancel();
+    };
+  }, [alertState.active, alertState.available, alertState.event_id]);
 
   const selectedEvent = useMemo(() => {
     if (selectedEventId) {
@@ -222,6 +405,10 @@ export default function App() {
     }
     return 0.0;
   }, [pipelineStatus.window_score, scoreHistory]);
+
+  const currentTrackId = scoreHistory.length > 0
+    ? (scoreHistory[scoreHistory.length - 1].track_id ?? 5)
+    : 5;
 
   // Real chart points from pipeline scoreHistory
   const liveChartPoints = useMemo(() => {
@@ -397,6 +584,38 @@ export default function App() {
         );
       }
     } catch (_e) {}
+  }
+
+  async function handleAlertAcknowledge(eventObj = null) {
+    const camId = eventObj?.cam_id || alertState.cam_id;
+    const eventId = eventObj?.event_id || alertState.event_id;
+    if (!camId || !eventId || !alertState.available || alertBusy) return;
+    locallyDismissedAlertRef.current = eventId;
+    window.speechSynthesis?.cancel();
+    setAlertState((prev) => ({ ...prev, active: false, available: false }));
+    setAlertBusy(true);
+    setAlertError('');
+    try {
+      const res = await fetch('/api/alert/ack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cam_id: camId,
+          event_id: eventId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setAlertState((prev) => ({
+        ...prev,
+        active: false,
+        available: false,
+      }));
+    } catch (error) {
+      setAlertError(error.message || 'Không xác nhận tắt được cảnh báo trên máy chủ.');
+    } finally {
+      setAlertBusy(false);
+    }
   }
 
   async function handleResetAllEvents() {
@@ -751,21 +970,16 @@ export default function App() {
                     </div>
                     <div style={{ color: '#94a3b8' }}>
                       {pipelineStatus.running
-                        ? `${pipelineStatus.source_name || selectedVideoPath.split('/').pop()} · ${Number(pipelineStatus.fps || 0).toFixed(1)} FPS`
+                        ? pipelineStatus.source_type === 'edge'
+                          ? `WebRTC trực tiếp · YOLO ${Number(pipelineStatus.fps || 0).toFixed(1)} FPS`
+                          : `${pipelineStatus.source_name || selectedVideoPath.split('/').pop()} · ${Number(pipelineStatus.fps || 0).toFixed(1)} FPS`
                         : `${selectedVideoPath.split('/').pop()} · 23.4 FPS`}
                     </div>
                   </div>
 
                   <div className="viewport-stage">
                     {pipelineStatus.running ? (
-                      <img
-                        src={streamUrl}
-                        alt="Camera trực tiếp cam_01"
-                        className="live-stream-img"
-                        onError={() => {
-                          if (!useDirectPort8001) setUseDirectPort8001(true);
-                        }}
-                      />
+                      liveStream('Camera trực tiếp cam_01')
                     ) : (
                       <div className="mock-scene">
                         <div className="mock-shelf-left" />
@@ -836,12 +1050,60 @@ export default function App() {
                             className="decision-badge"
                             style={{ background: '#192640', color: '#93c5fd', fontSize: '0.74rem', padding: '2px 8px' }}
                           >
-                            ID 5
+                            ID {currentTrackId}
                           </span>
                         </div>
                       </div>
                     );
                   })()}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                      padding: '12px 14px',
+                      marginTop: '10px',
+                      border: alertState.active && alertState.available
+                        ? '1px solid rgba(248, 113, 113, 0.45)'
+                        : '1px solid rgba(255,255,255,0.08)',
+                      borderRadius: '10px',
+                      background: alertState.active && alertState.available
+                        ? 'rgba(127, 29, 29, 0.24)'
+                        : 'rgba(15, 23, 42, 0.72)',
+                    }}
+                  >
+                    <div style={{ color: alertState.active && alertState.available ? '#fca5a5' : '#94a3b8', fontWeight: 700 }}>
+                      {alertState.active && alertState.available
+                        ? `🔊 CẢNH BÁO ĐANG PHÁT QUA LOA LAPTOP · ${alertState.cam_id} · Admin bấm tắt cảnh báo`
+                        : alertState.connected
+                          ? 'Không có cảnh báo âm thanh đang hoạt động'
+                          : 'Không kết nối được trạng thái cảnh báo từ server'}
+                      {alertError && (
+                        <div role="alert" style={{ fontSize: '0.8rem', color: '#fecaca', fontWeight: 500 }}>
+                          {alertError}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-red"
+                      disabled={
+                        alertBusy
+                        || !alertState.available
+                        || !alertState.active
+                      }
+                      onClick={() => handleAlertAcknowledge()}
+                      title={
+                        alertState.active && alertState.available
+                          ? 'Tắt thông báo đang phát qua loa laptop'
+                          : 'Nút sẽ dùng được khi có cảnh báo đang hoạt động'
+                      }
+                    >
+                      {alertBusy ? 'Đang tắt…' : '🔇 TẮT CẢNH BÁO'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="viewport-caption">
@@ -860,7 +1122,7 @@ export default function App() {
                 <div className="card-header-row">
                   <div className="card-title">Điểm nghi trộm theo thời gian (cửa sổ 3s)</div>
                   <div className="chart-legend">
-                    <span style={{ color: '#38bdf8' }}>● ID 5 (đang chọn)</span>
+                    <span style={{ color: '#38bdf8' }}>● ID {currentTrackId} (đang chọn)</span>
                     <span style={{ color: '#f59e0b' }}>- - Ngưỡng cảnh báo ({Number(threshold).toFixed(2)})</span>
                   </div>
                 </div>
@@ -970,7 +1232,7 @@ export default function App() {
               {/* Card 2: Cảnh báo chờ xem xét */}
               <div className="ui-card">
                 <div className="card-header-row">
-                  <div className="card-title">Cảnh báo chờ xem xét ({pendingEvents.length || 2})</div>
+                  <div className="card-title">Cảnh báo chờ xem xét ({pendingEvents.length})</div>
                   <button
                     type="button"
                     className="link-btn"
@@ -1024,54 +1286,9 @@ export default function App() {
                       );
                     })
                   ) : (
-                    <>
-                      {/* Sample alerts matching Mockup 1 when no live alerts yet */}
-                      <div className="pending-item">
-                        <div className="pending-left">
-                          <span className="decision-badge confirmed" style={{ fontSize: '0.82rem', padding: '4px 10px' }}>
-                            0.87
-                          </span>
-                          <div>
-                            <div className="pending-title">
-                              ID 5 · 00:12:41
-                            </div>
-                            <div className="pending-sub">
-                              Hành vi nghi trộm kệ hàng · ngưỡng 0.59
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-blue"
-                          onClick={() => setActiveTab('alerts')}
-                        >
-                          Xem chi tiết &gt;
-                        </button>
-                      </div>
-
-                      <div className="pending-item">
-                        <div className="pending-left">
-                          <span className="decision-badge pending" style={{ fontSize: '0.82rem', padding: '4px 10px' }}>
-                            0.64
-                          </span>
-                          <div>
-                            <div className="pending-title">
-                              ID 2 · 00:08:17
-                            </div>
-                            <div className="pending-sub">
-                              Cúi người bất thường tại quầy · ngưỡng 0.59
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-blue"
-                          onClick={() => setActiveTab('alerts')}
-                        >
-                          Xem chi tiết &gt;
-                        </button>
-                      </div>
-                    </>
+                    <div style={{ fontSize: '0.84rem', color: '#94a3b8', padding: '14px 4px' }}>
+                      Chưa có cảnh báo thực tế từ server.
+                    </div>
                   )}
                 </div>
               </div>
@@ -1083,7 +1300,7 @@ export default function App() {
             <div className="kpi-card">
               <div className="kpi-label">Cảnh báo hôm nay</div>
               <div className="kpi-value" style={{ color: '#f8fafc' }}>
-                {totalCount > 0 ? totalCount : 2}
+                {totalCount}
               </div>
             </div>
             <div className="kpi-card">
@@ -1095,7 +1312,7 @@ export default function App() {
             <div className="kpi-card">
               <div className="kpi-label">Lượt người phát hiện</div>
               <div className="kpi-value" style={{ color: '#38bdf8' }}>
-                {pipelineStatus.people_count > 0 ? pipelineStatus.people_count : 12}
+                {pipelineStatus.people_count || 0}
               </div>
             </div>
             <div className="kpi-card">
@@ -1396,6 +1613,53 @@ export default function App() {
                     Quyết định của admin
                   </div>
 
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                      padding: '12px 14px',
+                      marginBottom: '14px',
+                      borderRadius: '10px',
+                      background: 'rgba(15, 23, 42, 0.72)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, color: '#f8fafc' }}>Thông báo âm thanh qua loa laptop</div>
+                      <div style={{ fontSize: '0.8rem', color: alertState.active && alertState.event_id === selectedEvent.event_id ? '#f87171' : '#94a3b8' }}>
+                        {alertState.event_id === selectedEvent.event_id
+                            ? alertState.active ? 'Đang đọc “Phát hiện có trộm” lặp lại — chỉ dừng khi admin tắt cảnh báo' : 'Đã tắt'
+                          : 'Không có cảnh báo âm thanh cho sự kiện này'}
+                      </div>
+                      {alertError && (
+                        <div role="alert" style={{ fontSize: '0.8rem', color: '#f87171', marginTop: '4px' }}>
+                          {alertError}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-red"
+                      disabled={
+                        alertBusy
+                        || !alertState.available
+                        || !alertState.active
+                        || alertState.event_id !== selectedEvent.event_id
+                      }
+                      onClick={() => handleAlertAcknowledge(selectedEvent)}
+                      title={
+                        alertState.available && alertState.event_id === selectedEvent.event_id
+                          ? 'Tắt thông báo âm thanh cho cảnh báo này'
+                          : 'Thông báo chỉ tắt được khi cảnh báo này đang hoạt động'
+                      }
+                    >
+                      {alertBusy ? 'Đang tắt…' : '🔇 Tắt cảnh báo'}
+                    </button>
+                  </div>
+
                   <div className="controls-group" style={{ marginBottom: '12px' }}>
                     <button
                       type="button"
@@ -1601,14 +1865,7 @@ export default function App() {
                 </div>
                 <div className="viewport-stage">
                   {pipelineStatus.running ? (
-                    <img
-                      src={streamUrl}
-                      alt="Video đang phân tích"
-                      className="live-stream-img"
-                      onError={() => {
-                        if (!useDirectPort8001) setUseDirectPort8001(true);
-                      }}
-                    />
+                    liveStream('Video đang phân tích')
                   ) : (
                     <div style={{ textAlign: 'center', padding: '48px 24px' }}>
                       <div style={{ fontSize: '0.95rem', color: '#cbd5e1', marginBottom: '14px' }}>
@@ -1921,7 +2178,7 @@ export default function App() {
                   src={`/api/clips/${encodeURIComponent(clipFileName(selectedEvent.clip_path))}/webm`}
                 />
               ) : pipelineStatus.running ? (
-                <img src={streamUrl} alt="Live mobile stream" className="live-stream-img" />
+                liveStream('Live mobile stream')
               ) : (
                 <div className="mock-scene" style={{ height: '230px' }}>
                   <div className="person-bbox suspect" style={{ width: '84px', height: '190px' }}>
