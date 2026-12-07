@@ -16,4 +16,12 @@ label_tool/
 checkpoints/
 third_party/
 tests/
+Datasets/
+notebooks/
+docs/
+_backup_20261118/
+_to_delete/
+.playwright-mcp/
+frontend/node_modules/
+rpi4_deploy/
 

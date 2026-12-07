@@ -1,7 +1,7 @@
 {
   "bundle_name": "shopformer_v1",
   "version": "1.0.0",
-  "created_at": "2026-11-14T18:44:35.434115+00:00",
+  "created_at": "2026-12-04T14:42:00.337952+00:00",
   "model": {
     "in_channels": 2,
     "h_dim": 2,

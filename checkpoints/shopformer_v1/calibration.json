@@ -1,5 +1,16 @@
 {
-  "operational_threshold": 0.3,
+  "operational_threshold": 0.55,
   "calibration_percentile": 99.0,
-  "use_calibrated_p99": false
+  "use_calibrated_p99": false,
+  "percentile": 99.0,
+  "threshold": 1.0642698454856871,
+  "num_windows": 12274,
+  "mean": 1.0640152605189472,
+  "std": 0.00012784276551457708,
+  "min": 1.0631351470947266,
+  "p50": 1.0640301704406738,
+  "p90": 1.0641429424285889,
+  "p95": 1.0641812920570373,
+  "p99": 1.0642698454856871,
+  "max": 1.0647218227386475
 }

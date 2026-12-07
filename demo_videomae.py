@@ -37,7 +37,7 @@ for _p in (str(HERE_DIR), str(SRC_DIR), str(PROJECT_ROOT)):
 
 from shoplift_iot.alerting.state_machine import DecisionState, DecisionStateMachine  # noqa: E402
 from shoplift_iot.config import load_app_config  # noqa: E402
-from shoplift_iot.contracts import AlertEvent, PersonPose  # noqa: E402
+from shoplift_iot.contracts import AlertEvent  # noqa: E402
 from shoplift_iot.vision.person_clips import (  # noqa: E402
     PersonClipBuffer,
     PersonClipExtractor,
@@ -68,6 +68,16 @@ def make_mqtt(args: Any, state_machine: DecisionStateMachine | None = None) -> A
 
         status_topic = f"store/{args.store_id}/cam/{args.cam_id}/status"
         door_cmd_topic = f"store/{args.store_id}/door/cmd"
+
+        import os
+
+        mqtt_u = os.environ.get("MQTT_PIPELINE_USER") or os.environ.get("MQTT_USERNAME") or "pipeline"
+        mqtt_p = os.environ.get("MQTT_PIPELINE_PASS") or os.environ.get("MQTT_PASSWORD") or "pipeline_secret_2026"
+        if mqtt_u and hasattr(client, "username_pw_set"):
+            try:
+                client.username_pw_set(mqtt_u, mqtt_p)
+            except Exception:
+                pass
 
         if state_machine is not None:
 
@@ -166,6 +176,8 @@ def run_videomae_demo(
                 eff_hop = max(0.15, round((video_sec * 0.32) / max(1, eff_k), 2))
 
     tracker = load_tracker_from_config(cfg, yolo_instance=yolo_instance)
+    if hasattr(tracker, "reset"):
+        tracker.reset()
     clip_buf = PersonClipBuffer(
         clip_sec=eff_clip_sec,
         hop_sec=eff_hop,
@@ -187,8 +199,17 @@ def run_videomae_demo(
         default_ttl_sec=int(cfg.door.get("default_ttl_sec", 45)),
         auto_lock=bool(alert_cfg.get("auto_lock", False)),
         cam_id=eff_cam,
+        store_id=eff_store,
     )
 
+    try:
+        import torch as _torch, transformers as _tf, ultralytics as _ul
+        print(
+            f"[env] torch={_torch.__version__} | transformers={_tf.__version__} | "
+            f"ultralytics={_ul.__version__} | cv2={cv2.__version__}"
+        )
+    except Exception:
+        pass
     print(
         f"[model] thiết bị {getattr(pred, 'device', 'cpu')} | cửa sổ {eff_clip_sec:.2f}s (hop {eff_hop:.2f}s), "
         f"{eff_n_frames} khung | ngưỡng {thr:.3f} | K={eff_k} | auto_lock={sm.auto_lock}"
@@ -252,13 +273,7 @@ def run_videomae_demo(
                 if client is not None:
                     pub_info = client.publish(alert_topic, json.dumps(msg, ensure_ascii=False), qos=1)
                     pub_info.wait_for_publish(timeout=3.0)
-                if out.auto_door_cmd is not None and client is not None:
-                    cmd_info = client.publish(
-                        door_cmd_topic,
-                        json.dumps(out.auto_door_cmd.to_dict(), ensure_ascii=False),
-                        qos=1,
-                    )
-                    cmd_info.wait_for_publish(timeout=3.0)
+                # M17: Đã gỡ bỏ hoàn toàn nhánh tự động gửi lệnh khóa cửa từ camera alert.
 
         if show:
             vis = frame.copy()
@@ -288,10 +303,16 @@ def run_videomae_demo(
     if show:
         cv2.destroyAllWindows()
     if client is not None:
-        off_info = client.publish(f"store/{eff_store}/cam/{eff_cam}/status", "offline", qos=1, retain=True)
-        off_info.wait_for_publish(timeout=2.0)
-        client.loop_stop()
-        client.disconnect()
+        try:
+            off_info = client.publish(f"store/{eff_store}/cam/{eff_cam}/status", "offline", qos=1, retain=True)
+            off_info.wait_for_publish(timeout=2.0)
+        except Exception:
+            pass
+        try:
+            client.loop_stop()
+            client.disconnect()
+        except Exception:
+            pass
     print(f"Xong. Số cảnh báo: {len(emitted_alerts)}")
     return emitted_alerts
 
@@ -302,8 +323,14 @@ def main() -> None:
     )
     ap.add_argument(
         "--bundle",
-        required=True,
+        default=None,
         help="thư mục bundle (có model/, preprocess.json, calibration.json)",
+    )
+    ap.add_argument(
+        "--model",
+        choices=["tan", "awais1718", "a", "b", "A", "B", "model_a", "model_b"],
+        default=None,
+        help="Chọn nhanh 1 trong 2 model: 'a' (Model A) hoặc 'b' (Model B)",
     )
     ap.add_argument(
         "--config",
@@ -328,9 +355,19 @@ def main() -> None:
     ap.add_argument("--max-frames", type=int, default=None, help="giới hạn số khung hình đọc")
     args = ap.parse_args()
 
+    eff_bundle = args.bundle
+    if args.model:
+        m_sel = args.model.lower()
+        if m_sel in ("tan", "a", "model_a"):
+            eff_bundle = "models/videomae_tan"
+        elif m_sel in ("awais1718", "b", "model_b"):
+            eff_bundle = "models/videomae_awais1718"
+    if not eff_bundle:
+        eff_bundle = "models/videomae_tan" if Path("models/videomae_tan").exists() else "models/videomae_bundle"
+
     run_videomae_demo(
         source=args.source,
-        bundle_dir=args.bundle,
+        bundle_dir=eff_bundle,
         config_path=args.config,
         hop_sec=args.hop_sec,
         threshold=args.threshold,

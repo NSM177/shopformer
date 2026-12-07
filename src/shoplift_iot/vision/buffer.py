@@ -10,7 +10,7 @@ from typing import Any, Mapping
 import numpy as np
 
 from shoplift_iot.config import AppConfig, load_app_config
-from shoplift_iot.contracts import PersonPose, PoseWindow, TrackWindow
+from shoplift_iot.contracts import PersonPose, TrackWindow
 
 
 class PoseBuffer:

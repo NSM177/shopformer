@@ -1,0 +1,8 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision
+ultralytics>=8.1.0
+opencv-python-headless>=4.8.0
+numpy>=1.24.0
+ncnn>=1.0.20240410
+paho-mqtt>=2.0.0

@@ -2,207 +2,187 @@
   "model": "VideoMAE fine-tune person-crop (2 lớp)",
   "base": "MCG-NJU/videomae-base-finetuned-kinetics",
   "license_note": "Model gốc CC BY-NC 4.0: chỉ dùng phi thương mại",
-  "metrics_test": {},
+  "metrics_test": {
+    "test_window_auc": 0.6990400326797386,
+    "test_caught": 0,
+    "test_missed": 4,
+    "test_false_alarms": 0,
+    "test_normal_minutes": 8.55,
+    "test_fa_per_min": 0,
+    "rule": {
+      "threshold": 0.9,
+      "smooth": 1,
+      "k": 1
+    }
+  },
   "history": [
     {
       "epoch": 1,
-      "train_loss": 0.5377177579219736,
-      "val_auc_all": 0.9295141634308506,
-      "val_auc": 0.858245506967428,
-      "by_source": {
-        "kaggle": {
-          "auc": 0.9072134387351779,
-          "pos": 165,
-          "neg": 184
-        },
-        "ucf": {
-          "auc": 0.858245506967428,
-          "pos": 66,
-          "neg": 3873
-        }
-      }
+      "train_loss": 0.30887859478189283,
+      "val_auc": 0.9577253552333981
     },
     {
       "epoch": 2,
-      "train_loss": 0.36700791141189365,
-      "val_auc_all": 0.9255335495167885,
-      "val_auc": 0.8166737084242894,
-      "by_source": {
-        "kaggle": {
-          "auc": 0.8956851119894599,
-          "pos": 165,
-          "neg": 184
-        },
-        "ucf": {
-          "auc": 0.8166737084242894,
-          "pos": 66,
-          "neg": 3873
-        }
-      }
+      "train_loss": 0.15469002695246542,
+      "val_auc": 0.9462022111084892
     },
     {
       "epoch": 3,
-      "train_loss": 0.2963599505829439,
-      "val_auc_all": 0.920967661046537,
-      "val_auc": 0.7798785688018841,
-      "by_source": {
-        "kaggle": {
-          "auc": 0.9033926218708825,
-          "pos": 165,
-          "neg": 184
-        },
-        "ucf": {
-          "auc": 0.7798785688018841,
-          "pos": 66,
-          "neg": 3873
-        }
-      }
+      "train_loss": 0.05813654384856566,
+      "val_auc": 0.9518706944676247
     },
     {
       "epoch": 4,
-      "train_loss": 0.26861703244335455,
-      "val_auc_all": 0.9174954943996108,
-      "val_auc": 0.7699985916484754,
-      "by_source": {
-        "kaggle": {
-          "auc": 0.8895092226613965,
-          "pos": 165,
-          "neg": 184
-        },
-        "ucf": {
-          "auc": 0.7699985916484754,
-          "pos": 66,
-          "neg": 3873
-        }
-      }
+      "train_loss": 0.03131999588684637,
+      "val_auc": 0.9541669784011189
     }
   ],
   "split": {
     "train_videos": [
+      "Normal_Videos_003_x264.mp4",
+      "Normal_Videos_006_x264.mp4",
+      "Normal_Videos_014_x264.mp4",
+      "Normal_Videos_015_x264.mp4",
       "Normal_Videos_018_x264.mp4",
       "Normal_Videos_024_x264.mp4",
       "Normal_Videos_025_x264.mp4",
       "Normal_Videos_027_x264.mp4",
-      "Normal_Videos_041_x264.mp4",
-      "Normal_Videos_042_x264.mp4",
+      "Normal_Videos_033_x264.mp4",
+      "Normal_Videos_034_x264.mp4",
+      "Normal_Videos_048_x264.mp4",
+      "Normal_Videos_056_x264.mp4",
+      "Normal_Videos_059_x264.mp4",
       "Normal_Videos_063_x264.mp4",
+      "Normal_Videos_067_x264.mp4",
       "Normal_Videos_070_x264.mp4",
+      "Normal_Videos_129_x264.mp4",
+      "Normal_Videos_150_x264.mp4",
+      "Normal_Videos_168_x264.mp4",
+      "Normal_Videos_175_x264.mp4",
       "Normal_Videos_182_x264.mp4",
+      "Normal_Videos_189_x264.mp4",
       "Normal_Videos_196_x264.mp4",
       "Normal_Videos_203_x264.mp4",
-      "Normal_Videos_210_x264.mp4",
+      "Normal_Videos_217_x264.mp4",
       "Normal_Videos_224_x264.mp4",
+      "Normal_Videos_246_x264.mp4",
+      "Normal_Videos_247_x264.mp4",
+      "Normal_Videos_248_x264.mp4",
       "Normal_Videos_289_x264.mp4",
       "Normal_Videos_310_x264.mp4",
-      "Normal_Videos_312_x264.mp4",
       "Normal_Videos_345_x264.mp4",
-      "Normal_Videos_360_x264.mp4",
+      "Normal_Videos_365_x264.mp4",
       "Normal_Videos_401_x264.mp4",
       "Normal_Videos_417_x264.mp4",
       "Normal_Videos_439_x264.mp4",
       "Normal_Videos_452_x264.mp4",
-      "Normal_Videos_453_x264.mp4",
-      "Normal_Videos_576_x264.mp4",
-      "Normal_Videos_597_x264.mp4",
       "Normal_Videos_603_x264.mp4",
+      "Normal_Videos_606_x264.mp4",
+      "Normal_Videos_621_x264.mp4",
       "Normal_Videos_641_x264.mp4",
-      "Normal_Videos_686_x264.mp4",
+      "Normal_Videos_656_x264.mp4",
       "Normal_Videos_696_x264.mp4",
+      "Normal_Videos_704_x264.mp4",
       "Normal_Videos_717_x264.mp4",
       "Normal_Videos_722_x264.mp4",
-      "Normal_Videos_745_x264.mp4",
+      "Normal_Videos_725_x264.mp4",
       "Normal_Videos_758_x264.mp4",
+      "Normal_Videos_780_x264.mp4",
+      "Normal_Videos_781_x264.mp4",
       "Normal_Videos_782_x264.mp4",
-      "Normal_Videos_783_x264.mp4",
+      "Normal_Videos_798_x264.mp4",
       "Normal_Videos_801_x264.mp4",
-      "Normal_Videos_866_x264.mp4",
+      "Normal_Videos_828_x264.mp4",
+      "Normal_Videos_831_x264.mp4",
       "Normal_Videos_867_x264.mp4",
-      "Normal_Videos_868_x264.mp4",
-      "Normal_Videos_871_x264.mp4",
+      "Normal_Videos_869_x264.mp4",
       "Normal_Videos_872_x264.mp4",
       "Normal_Videos_873_x264.mp4",
       "Normal_Videos_874_x264.mp4",
       "Normal_Videos_876_x264.mp4",
+      "Normal_Videos_877_x264.mp4",
+      "Normal_Videos_878_x264.mp4",
+      "Normal_Videos_879_x264.mp4",
+      "Normal_Videos_880_x264.mp4",
       "Normal_Videos_881_x264.mp4",
+      "Normal_Videos_882_x264.mp4",
       "Normal_Videos_883_x264.mp4",
       "Normal_Videos_884_x264.mp4",
-      "Normal_Videos_889_x264.mp4",
-      "Normal_Videos_890_x264.mp4",
+      "Normal_Videos_885_x264.mp4",
+      "Normal_Videos_887_x264.mp4",
       "Normal_Videos_891_x264.mp4",
       "Normal_Videos_894_x264.mp4",
       "Normal_Videos_897_x264.mp4",
-      "Normal_Videos_900_x264.mp4",
-      "Normal_Videos_927_x264.mp4",
+      "Normal_Videos_898_x264.mp4",
+      "Normal_Videos_901_x264.mp4",
+      "Normal_Videos_902_x264.mp4",
+      "Normal_Videos_903_x264.mp4",
+      "Normal_Videos_904_x264.mp4",
+      "Normal_Videos_905_x264.mp4",
+      "Normal_Videos_906_x264.mp4",
+      "Normal_Videos_907_x264.mp4",
+      "Normal_Videos_908_x264.mp4",
+      "Normal_Videos_909_x264.mp4",
+      "Normal_Videos_910_x264.mp4",
+      "Normal_Videos_911_x264.mp4",
+      "Normal_Videos_912_x264.mp4",
+      "Normal_Videos_913_x264.mp4",
+      "Normal_Videos_915_x264.mp4",
+      "Normal_Videos_924_x264.mp4",
+      "Normal_Videos_925_x264.mp4",
+      "Normal_Videos_926_x264.mp4",
       "Normal_Videos_928_x264.mp4",
       "Normal_Videos_930_x264.mp4",
+      "Normal_Videos_933_x264.mp4",
       "Normal_Videos_935_x264.mp4",
+      "Normal_Videos_937_x264.mp4",
       "Normal_Videos_938_x264.mp4",
+      "Normal_Videos_939_x264.mp4",
+      "Normal_Videos_940_x264.mp4",
       "Normal_Videos_941_x264.mp4",
+      "Normal_Videos_943_x264.mp4",
       "Shoplifting001_x264.mp4",
-      "Shoplifting003_x264.mp4",
-      "Shoplifting005_x264.mp4",
-      "Shoplifting006_x264.mp4",
-      "Shoplifting007_x264.mp4",
-      "Shoplifting009_x264.mp4",
-      "Shoplifting010_x264.mp4",
-      "Shoplifting012_x264.mp4",
-      "Shoplifting014_x264.mp4",
-      "Shoplifting015_x264.mp4",
+      "Shoplifting004_x264.mp4",
       "Shoplifting016_x264.mp4",
       "Shoplifting017_x264.mp4",
-      "Shoplifting019_x264.mp4",
       "Shoplifting020_x264.mp4",
       "Shoplifting021_x264.mp4",
       "Shoplifting022_x264.mp4",
-      "Shoplifting025_x264.mp4",
-      "Shoplifting026_x264.mp4",
-      "Shoplifting027_x264.mp4",
-      "Shoplifting028_x264.mp4",
-      "Shoplifting029_x264.mp4",
-      "Shoplifting030_x264.mp4",
       "Shoplifting031_x264.mp4",
+      "Shoplifting033_x264.mp4",
       "Shoplifting034_x264.mp4",
-      "Shoplifting036_x264.mp4",
       "Shoplifting037_x264.mp4",
-      "Shoplifting038_x264.mp4",
-      "Shoplifting039_x264.mp4",
-      "Shoplifting040_x264.mp4",
-      "Shoplifting041_x264.mp4",
-      "Shoplifting042_x264.mp4",
-      "Shoplifting043_x264.mp4",
-      "Shoplifting045_x264.mp4",
-      "Shoplifting047_x264.mp4",
-      "Shoplifting048_x264.mp4",
       "Shoplifting049_x264.mp4",
-      "Shoplifting052_x264.mp4",
-      "Shoplifting053_x264.mp4",
-      "Shoplifting054_x264.mp4",
-      "Shoplifting055_x264.mp4",
+      "normal-1.mp4",
       "normal-10.mp4",
       "normal-12.mp4",
-      "normal-16.mp4",
+      "normal-13.mp4",
+      "normal-14.mp4",
+      "normal-15.mp4",
       "normal-17.mp4",
       "normal-18.mp4",
       "normal-19.mp4",
       "normal-2.mp4",
-      "normal-20.mp4",
-      "normal-21.mp4",
       "normal-22.mp4",
       "normal-23.mp4",
       "normal-24.mp4",
+      "normal-25.mp4",
       "normal-26.mp4",
       "normal-27.mp4",
       "normal-28.mp4",
-      "normal-3.mp4",
+      "normal-29.mp4",
       "normal-30.mp4",
       "normal-31.mp4",
+      "normal-32.mp4",
       "normal-35.mp4",
       "normal-36.mp4",
       "normal-37.mp4",
       "normal-38.mp4",
+      "normal-39.mp4",
       "normal-4.mp4",
+      "normal-41.mp4",
+      "normal-42.mp4",
       "normal-43.mp4",
-      "normal-44.mp4",
       "normal-45.mp4",
       "normal-46.mp4",
       "normal-47.mp4",
@@ -210,28 +190,28 @@
       "normal-49.mp4",
       "normal-5.mp4",
       "normal-50.mp4",
+      "normal-51.mp4",
+      "normal-52.mp4",
       "normal-53.mp4",
+      "normal-54.mp4",
+      "normal-56.mp4",
+      "normal-57.mp4",
       "normal-58.mp4",
-      "normal-59.mp4",
       "normal-6.mp4",
       "normal-60.mp4",
       "normal-61.mp4",
       "normal-62.mp4",
-      "normal-64.mp4",
       "normal-65.mp4",
       "normal-66.mp4",
       "normal-67.mp4",
       "normal-68.mp4",
-      "normal-69.mp4",
       "normal-7.mp4",
       "normal-70.mp4",
-      "normal-71.mp4",
       "normal-72.mp4",
       "normal-73.mp4",
       "normal-74.mp4",
       "normal-75.mp4",
       "normal-76.mp4",
-      "normal-77.mp4",
       "normal-78.mp4",
       "normal-79.mp4",
       "normal-8.mp4",
@@ -239,22 +219,21 @@
       "normal-81.mp4",
       "normal-82.mp4",
       "normal-83.mp4",
-      "normal-84.mp4",
+      "normal-85.mp4",
       "normal-86.mp4",
       "normal-87.mp4",
       "normal-88.mp4",
+      "normal-89.mp4",
       "normal-9.mp4",
+      "normal-90.mp4",
       "shoplifting-1.mp4",
       "shoplifting-10.mp4",
       "shoplifting-11.mp4",
-      "shoplifting-12.mp4",
       "shoplifting-13.mp4",
       "shoplifting-14.mp4",
       "shoplifting-15.mp4",
       "shoplifting-16.mp4",
-      "shoplifting-17.mp4",
       "shoplifting-18.mp4",
-      "shoplifting-19.mp4",
       "shoplifting-2.mp4",
       "shoplifting-20.mp4",
       "shoplifting-21.mp4",
@@ -265,30 +244,28 @@
       "shoplifting-27.mp4",
       "shoplifting-28.mp4",
       "shoplifting-29.mp4",
-      "shoplifting-30.mp4",
-      "shoplifting-31.mp4",
+      "shoplifting-32.mp4",
+      "shoplifting-33.mp4",
+      "shoplifting-34.mp4",
       "shoplifting-35.mp4",
-      "shoplifting-36.mp4",
-      "shoplifting-37.mp4",
       "shoplifting-38.mp4",
       "shoplifting-39.mp4",
       "shoplifting-4.mp4",
       "shoplifting-40.mp4",
       "shoplifting-41.mp4",
-      "shoplifting-47.mp4",
+      "shoplifting-42.mp4",
+      "shoplifting-44.mp4",
+      "shoplifting-45.mp4",
+      "shoplifting-46.mp4",
       "shoplifting-48.mp4",
-      "shoplifting-5.mp4",
-      "shoplifting-50.mp4",
       "shoplifting-51.mp4",
       "shoplifting-52.mp4",
       "shoplifting-53.mp4",
       "shoplifting-54.mp4",
       "shoplifting-55.mp4",
-      "shoplifting-56.mp4",
       "shoplifting-57.mp4",
       "shoplifting-58.mp4",
       "shoplifting-59.mp4",
-      "shoplifting-6.mp4",
       "shoplifting-60.mp4",
       "shoplifting-61.mp4",
       "shoplifting-62.mp4",
@@ -298,14 +275,13 @@
       "shoplifting-66.mp4",
       "shoplifting-67.mp4",
       "shoplifting-68.mp4",
+      "shoplifting-69.mp4",
       "shoplifting-7.mp4",
-      "shoplifting-71.mp4",
+      "shoplifting-70.mp4",
       "shoplifting-72.mp4",
-      "shoplifting-73.mp4",
       "shoplifting-74.mp4",
       "shoplifting-75.mp4",
       "shoplifting-76.mp4",
-      "shoplifting-77.mp4",
       "shoplifting-78.mp4",
       "shoplifting-79.mp4",
       "shoplifting-8.mp4",
@@ -313,108 +289,131 @@
       "shoplifting-81.mp4",
       "shoplifting-82.mp4",
       "shoplifting-83.mp4",
-      "shoplifting-84.mp4",
       "shoplifting-85.mp4",
       "shoplifting-86.mp4",
       "shoplifting-87.mp4",
-      "shoplifting-9.mp4"
+      "shoplifting-88.mp4",
+      "shoplifting-89.mp4",
+      "shoplifting-9.mp4",
+      "shoplifting-90.mp4",
+      "shoplifting-92.mp4"
     ],
     "val_videos": [
-      "Normal_Videos_014_x264.mp4",
-      "Normal_Videos_015_x264.mp4",
-      "Normal_Videos_048_x264.mp4",
-      "Normal_Videos_056_x264.mp4",
+      "Normal_Videos_010_x264.mp4",
+      "Normal_Videos_019_x264.mp4",
+      "Normal_Videos_041_x264.mp4",
+      "Normal_Videos_042_x264.mp4",
+      "Normal_Videos_050_x264.mp4",
+      "Normal_Videos_051_x264.mp4",
       "Normal_Videos_100_x264.mp4",
-      "Normal_Videos_129_x264.mp4",
-      "Normal_Videos_246_x264.mp4",
-      "Normal_Videos_248_x264.mp4",
-      "Normal_Videos_879_x264.mp4",
-      "Normal_Videos_898_x264.mp4",
+      "Normal_Videos_210_x264.mp4",
+      "Normal_Videos_251_x264.mp4",
+      "Normal_Videos_312_x264.mp4",
+      "Normal_Videos_317_x264.mp4",
+      "Normal_Videos_352_x264.mp4",
+      "Normal_Videos_360_x264.mp4",
+      "Normal_Videos_453_x264.mp4",
+      "Normal_Videos_478_x264.mp4",
+      "Normal_Videos_576_x264.mp4",
+      "Normal_Videos_597_x264.mp4",
+      "Normal_Videos_686_x264.mp4",
+      "Normal_Videos_702_x264.mp4",
+      "Normal_Videos_710_x264.mp4",
+      "Normal_Videos_745_x264.mp4",
+      "Normal_Videos_778_x264.mp4",
+      "Normal_Videos_783_x264.mp4",
+      "Normal_Videos_870_x264.mp4",
+      "Normal_Videos_871_x264.mp4",
+      "Normal_Videos_875_x264.mp4",
+      "Normal_Videos_886_x264.mp4",
+      "Normal_Videos_888_x264.mp4",
+      "Normal_Videos_889_x264.mp4",
+      "Normal_Videos_890_x264.mp4",
+      "Normal_Videos_892_x264.mp4",
+      "Normal_Videos_893_x264.mp4",
+      "Normal_Videos_895_x264.mp4",
+      "Normal_Videos_896_x264.mp4",
       "Normal_Videos_899_x264.mp4",
-      "Normal_Videos_929_x264.mp4",
+      "Normal_Videos_900_x264.mp4",
+      "Normal_Videos_914_x264.mp4",
+      "Normal_Videos_923_x264.mp4",
+      "Normal_Videos_931_x264.mp4",
+      "Normal_Videos_932_x264.mp4",
       "Normal_Videos_936_x264.mp4",
       "Normal_Videos_944_x264.mp4",
-      "Shoplifting004_x264.mp4",
-      "Shoplifting008_x264.mp4",
-      "Shoplifting013_x264.mp4",
-      "Shoplifting018_x264.mp4",
-      "Shoplifting024_x264.mp4",
-      "Shoplifting032_x264.mp4",
-      "Shoplifting033_x264.mp4",
-      "Shoplifting044_x264.mp4",
-      "Shoplifting050_x264.mp4",
-      "Shoplifting051_x264.mp4",
+      "Shoplifting005_x264.mp4",
+      "Shoplifting007_x264.mp4",
+      "Shoplifting010_x264.mp4",
+      "Shoplifting028_x264.mp4",
+      "Shoplifting029_x264.mp4",
+      "Shoplifting039_x264.mp4",
       "normal-11.mp4",
-      "normal-14.mp4",
-      "normal-15.mp4",
-      "normal-32.mp4",
+      "normal-16.mp4",
+      "normal-20.mp4",
+      "normal-21.mp4",
+      "normal-3.mp4",
       "normal-33.mp4",
       "normal-34.mp4",
       "normal-40.mp4",
-      "normal-41.mp4",
-      "normal-42.mp4",
-      "normal-54.mp4",
+      "normal-44.mp4",
       "normal-55.mp4",
-      "normal-57.mp4",
+      "normal-59.mp4",
       "normal-63.mp4",
-      "normal-85.mp4",
-      "normal-89.mp4",
-      "normal-90.mp4",
+      "normal-64.mp4",
+      "normal-69.mp4",
+      "normal-71.mp4",
+      "normal-77.mp4",
+      "normal-84.mp4",
+      "shoplifting-12.mp4",
+      "shoplifting-17.mp4",
+      "shoplifting-19.mp4",
       "shoplifting-24.mp4",
       "shoplifting-3.mp4",
-      "shoplifting-32.mp4",
-      "shoplifting-33.mp4",
-      "shoplifting-34.mp4",
-      "shoplifting-42.mp4",
+      "shoplifting-30.mp4",
+      "shoplifting-31.mp4",
+      "shoplifting-36.mp4",
+      "shoplifting-37.mp4",
       "shoplifting-43.mp4",
-      "shoplifting-44.mp4",
-      "shoplifting-45.mp4",
-      "shoplifting-46.mp4",
-      "shoplifting-69.mp4",
-      "shoplifting-70.mp4",
-      "shoplifting-88.mp4",
-      "shoplifting-89.mp4",
-      "shoplifting-90.mp4",
+      "shoplifting-47.mp4",
+      "shoplifting-5.mp4",
+      "shoplifting-50.mp4",
+      "shoplifting-56.mp4",
+      "shoplifting-6.mp4",
+      "shoplifting-71.mp4",
+      "shoplifting-73.mp4",
+      "shoplifting-77.mp4",
+      "shoplifting-84.mp4",
       "shoplifting-91.mp4",
-      "shoplifting-92.mp4",
       "shoplifting-93.mp4"
     ],
-    "test_videos": []
+    "test_videos": [
+      "Normal_Videos_634_x264.mp4",
+      "Normal_Videos_866_x264.mp4",
+      "Normal_Videos_868_x264.mp4",
+      "Normal_Videos_927_x264.mp4",
+      "Normal_Videos_929_x264.mp4",
+      "Normal_Videos_934_x264.mp4",
+      "Shoplifting015_x264.mp4",
+      "Shoplifting027_x264.mp4",
+      "Shoplifting044_x264.mp4"
+    ]
   },
   "windows": {
-    "train": 1731,
-    "val": 4288,
-    "test": 0
-  },
-  "data_filter": {
-    "drop_videos": [
-      "Normal_Videos_150_x264.mp4",
-      "Normal_Videos_168_x264.mp4",
-      "Normal_Videos_251_x264.mp4",
-      "Normal_Videos_606_x264.mp4",
-      "Normal_Videos_710_x264.mp4",
-      "Normal_Videos_780_x264.mp4",
-      "Normal_Videos_781_x264.mp4"
-    ],
-    "duplicates": [
-      "normal-51.mp4",
-      "normal-52.mp4",
-      "normal-56.mp4"
-    ],
-    "max_seg_s": 30,
-    "package": "/kaggle/input/datasets/nsm177/dataset-shop/shopformer_dataset_v1"
+    "train": 3706,
+    "val": 7629,
+    "test": 593
   },
   "annotations": {
     "Shoplifting001_x264.mp4": [
       [
-        51.67,
-        66.67
+        51.666666666666664,
+        66.66666666666667
       ]
     ],
     "Shoplifting004_x264.mp4": [
       [
-        73.33,
-        163.33
+        73.33333333333333,
+        163.33333333333334
       ]
     ],
     "Shoplifting005_x264.mp4": [
@@ -425,22 +424,22 @@
     ],
     "Shoplifting007_x264.mp4": [
       [
-        18.33,
-        25.33
+        18.333333333333332,
+        25.333333333333332
       ],
       [
-        154.33,
+        154.33333333333334,
         164
       ]
     ],
     "Shoplifting010_x264.mp4": [
       [
         25,
-        30.67
+        30.666666666666668
       ],
       [
-        51.67,
-        65.67
+        51.666666666666664,
+        65.66666666666667
       ]
     ],
     "Shoplifting015_x264.mp4": [
@@ -486,7 +485,7 @@
     "Shoplifting027_x264.mp4": [
       [
         36,
-        38.67
+        38.666666666666664
       ],
       [
         49,
@@ -545,180 +544,6 @@
       [
         34,
         45
-      ]
-    ],
-    "Shoplifting003_x264.mp4": [
-      [
-        1,
-        9
-      ]
-    ],
-    "Shoplifting006_x264.mp4": [
-      [
-        72.5,
-        80.5
-      ]
-    ],
-    "Shoplifting008_x264.mp4": [
-      [
-        210,
-        218
-      ]
-    ],
-    "Shoplifting009_x264.mp4": [
-      [
-        153,
-        161
-      ]
-    ],
-    "Shoplifting012_x264.mp4": [
-      [
-        505,
-        513
-      ]
-    ],
-    "Shoplifting013_x264.mp4": [
-      [
-        48,
-        56
-      ]
-    ],
-    "Shoplifting014_x264.mp4": [
-      [
-        1643,
-        1651
-      ]
-    ],
-    "Shoplifting018_x264.mp4": [
-      [
-        30.5,
-        38.5
-      ]
-    ],
-    "Shoplifting019_x264.mp4": [
-      [
-        7.5,
-        15.5
-      ]
-    ],
-    "Shoplifting024_x264.mp4": [
-      [
-        21.5,
-        29.5
-      ]
-    ],
-    "Shoplifting025_x264.mp4": [
-      [
-        42.5,
-        50.5
-      ]
-    ],
-    "Shoplifting026_x264.mp4": [
-      [
-        36.5,
-        44.5
-      ]
-    ],
-    "Shoplifting030_x264.mp4": [
-      [
-        5,
-        13
-      ]
-    ],
-    "Shoplifting032_x264.mp4": [
-      [
-        11,
-        19
-      ]
-    ],
-    "Shoplifting036_x264.mp4": [
-      [
-        78,
-        86
-      ]
-    ],
-    "Shoplifting038_x264.mp4": [
-      [
-        32,
-        40
-      ]
-    ],
-    "Shoplifting040_x264.mp4": [
-      [
-        435,
-        443
-      ]
-    ],
-    "Shoplifting041_x264.mp4": [
-      [
-        27,
-        35
-      ]
-    ],
-    "Shoplifting042_x264.mp4": [
-      [
-        85,
-        93
-      ]
-    ],
-    "Shoplifting043_x264.mp4": [
-      [
-        25,
-        33
-      ]
-    ],
-    "Shoplifting045_x264.mp4": [
-      [
-        34,
-        42
-      ]
-    ],
-    "Shoplifting047_x264.mp4": [
-      [
-        32,
-        40
-      ]
-    ],
-    "Shoplifting048_x264.mp4": [
-      [
-        47.5,
-        55.5
-      ]
-    ],
-    "Shoplifting050_x264.mp4": [
-      [
-        11.5,
-        19.5
-      ]
-    ],
-    "Shoplifting051_x264.mp4": [
-      [
-        122,
-        130
-      ]
-    ],
-    "Shoplifting052_x264.mp4": [
-      [
-        86,
-        94
-      ]
-    ],
-    "Shoplifting053_x264.mp4": [
-      [
-        4.5,
-        12.5
-      ]
-    ],
-    "Shoplifting054_x264.mp4": [
-      [
-        11,
-        19
-      ]
-    ],
-    "Shoplifting055_x264.mp4": [
-      [
-        87,
-        95
       ]
     ],
     "shoplifting-1.mp4": [
@@ -1274,5 +1099,5 @@
       ]
     ]
   },
-  "trained_at": "2026-11-17 20:34"
+  "trained_at": "2026-11-15 19:33"
 }

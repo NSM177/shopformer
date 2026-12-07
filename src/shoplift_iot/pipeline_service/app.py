@@ -12,10 +12,11 @@ from typing import Any, AsyncGenerator
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 import uvicorn
 
+from shoplift_iot.pipeline_service.cart_monitor import CartMonitorManager
 from shoplift_iot.pipeline_service.service import PipelineManager, verify_bundle_files
 
 logging.basicConfig(
@@ -39,11 +40,27 @@ class StartSourceRequest(BaseModel):
 
 
 class UpdateConfigRequest(BaseModel):
-    threshold: float | None = Field(None, description="Nguong phat hien VideoMAE (0.01 - 0.99)")
+    threshold: float | None = Field(None, description="Nguong phat hien VideoMAE/SlowFast (0.01 - 0.99)")
     k: int | None = Field(None, description="So cua so lien tiep de kich hoat ALERT (K >= 1)")
     cooldown_sec: float | None = Field(None, description="Thoi gian cooldown sau canh bao (giay)")
     overlay_polygons: bool | None = Field(None, description="Bat/tat lop phu Polygon cac khu vuc")
     send_mqtt_alerts: bool | None = Field(None, description="Bat/tat gui canh bao len MQTT")
+    det_conf: float | None = Field(None, description="Nguong phat hien nguoi YOLO (0.10 - 0.90)")
+    model_type: str | None = Field(None, description="Loai model hanh vi: 'slowfast' hoac 'videomae'")
+    active_model: str | None = Field(None, description="Chon model: 'tan' hoac 'awais1718'")
+
+
+class CartStartRequest(BaseModel):
+    type: str = Field(..., description="Nguon: 'webcam', 'file', hoac 'rtsp'")
+    path: str | None = Field(None, description="Duong dan file video")
+    index: int | str | None = Field(None, description="Index webcam hoac 'auto'")
+    url: str | None = Field(None, description="URL RTSP/HTTP")
+    pace: bool = Field(True, description="Pace theo FPS video thuc hay toi da")
+    loop: bool = Field(True, description="Phat lap lai video")
+
+
+class CartConfigRequest(BaseModel):
+    conf_threshold: float | None = Field(None, description="Nguong tu tin phat hien gio trong (0.05 - 0.95)")
 
 
 async def mjpeg_frame_generator(manager: PipelineManager, max_frames: int | None = None):
@@ -73,6 +90,7 @@ def create_app(bundle_dir: str = "models/videomae_bundle", config_path: str | No
         bundle_dir=bundle_dir,
         config_path=config_path,
     )
+    cart_manager = CartMonitorManager(project_root=PROJECT_ROOT)
     uploads_dir = PROJECT_ROOT / "data" / "uploads"
     uploads_dir.mkdir(parents=True, exist_ok=True)
 
@@ -87,6 +105,7 @@ def create_app(bundle_dir: str = "models/videomae_bundle", config_path: str | No
         yield
         logger.info("Dang tat Pipeline Service...")
         manager.stop_source()
+        cart_manager.stop_source()
 
     app = FastAPI(
         title="VideoMAE Shoplifting Pipeline Service",
@@ -104,6 +123,7 @@ def create_app(bundle_dir: str = "models/videomae_bundle", config_path: str | No
     )
 
     app.state.manager = manager
+    app.state.cart_manager = cart_manager
     app.state.uploads_dir = uploads_dir
 
     @app.get("/api/status")
@@ -146,13 +166,16 @@ def create_app(bundle_dir: str = "models/videomae_bundle", config_path: str | No
 
     @app.post("/api/config")
     async def update_config(req: UpdateConfigRequest) -> dict[str, Any]:
-        """Update threshold, K, and cooldown dynamically."""
+        """Update threshold, K, cooldown, detector conf, and model type dynamically."""
         return manager.update_config(
             threshold=req.threshold,
             k=req.k,
             cooldown_sec=req.cooldown_sec,
             overlay_polygons=req.overlay_polygons,
             send_mqtt_alerts=req.send_mqtt_alerts,
+            det_conf=req.det_conf,
+            model_type=req.model_type,
+            active_model=req.active_model,
         )
 
     @app.post("/api/upload")
@@ -187,11 +210,59 @@ def create_app(bundle_dir: str = "models/videomae_bundle", config_path: str | No
             "size": len(contents),
         }
 
+    @app.get("/api/cart/status")
+    async def get_cart_status() -> dict[str, Any]:
+        """Return runtime status for empty-cart detection flow."""
+        return cart_manager.get_status()
+
+    @app.post("/api/cart/start")
+    async def start_cart_source(req: CartStartRequest) -> dict[str, Any]:
+        """Start empty-cart detection on webcam, uploaded video, or RTSP/HTTP."""
+        try:
+            return cart_manager.start_source(
+                source_type=req.type,
+                path=req.path,
+                index=req.index,
+                url=req.url,
+                pace=req.pace,
+                loop=req.loop,
+            )
+        except FileNotFoundError as fnf:
+            raise HTTPException(status_code=400, detail=str(fnf)) from fnf
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve)) from ve
+        except Exception as exc:
+            logger.exception("Loi khi bat dau luong gio hang: %s", exc)
+            raise HTTPException(status_code=500, detail=f"Loi khoi dong luong gio hang: {exc}") from exc
+
+    @app.post("/api/cart/stop")
+    async def stop_cart_source() -> dict[str, Any]:
+        """Stop active empty-cart detection stream."""
+        return cart_manager.stop_source()
+
+    @app.post("/api/cart/config")
+    async def update_cart_config(req: CartConfigRequest) -> dict[str, Any]:
+        """Update empty-cart detection confidence threshold."""
+        return cart_manager.update_config(conf_threshold=req.conf_threshold)
+
+    @app.post("/api/cart/detect_image")
+    async def detect_cart_image(file: UploadFile = File(...)) -> dict[str, Any]:
+        """Run single-image empty-cart check and return annotated JPEG + detections."""
+        try:
+            contents = await file.read()
+            return cart_manager.detect_image_bytes(contents)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve)) from ve
+        except Exception as exc:
+            logger.exception("Loi nhan dien anh gio hang: %s", exc)
+            raise HTTPException(status_code=500, detail=f"Loi xu ly anh: {exc}") from exc
+
     @app.get("/stream/{cam_id}.mjpg")
     async def stream_mjpeg(cam_id: str) -> StreamingResponse:
         """Stream live MJPEG frames with annotated bounding boxes and scores."""
+        target_mgr = cart_manager if cam_id == "cart" else manager
         return StreamingResponse(
-            mjpeg_frame_generator(manager),
+            mjpeg_frame_generator(target_mgr),
             media_type="multipart/x-mixed-replace; boundary=frame",
         )
 

@@ -53,6 +53,12 @@ class _MockVideoMAEPredictor:
 
 def test_state_machine_full_lifecycle_ttl_cooldown_and_unlock_priority() -> None:
     """Verify IDLE -> SUSPECT -> ALERT -> WAIT_ADMIN -> LOCKED -> RELEASED -> IDLE, TTL, cooldown, and unlock priority."""
+    import pytest
+
+    # M17: Setting auto_lock=True MUST refuse to start
+    with pytest.raises(RuntimeError, match="M17"):
+        DecisionStateMachine(threshold=0.6, consecutive_k=2, auto_lock=True)
+
     sm = DecisionStateMachine.from_config(
         PROJECT_ROOT / "configs" / "default.yaml",
         threshold_override=0.6,
@@ -91,12 +97,12 @@ def test_state_machine_full_lifecycle_ttl_cooldown_and_unlock_priority() -> None
     # 4. Admin locks door with ttl_sec=45 -> LOCKED
     lock_cmd = sm.on_admin_lock(track_id=1, now=10.0, ttl_sec=45)
     assert sm.get_state(1) == DecisionState.LOCKED
-    assert lock_cmd.to_dict() == {
-        "action": "lock",
-        "reason": "admin_confirmed",
-        "event_id": out_alert.alert_event.event_id,
-        "ttl_sec": 45,
-    }
+    lock_dict = lock_cmd.to_dict()
+    assert lock_dict["action"] == "lock"
+    assert lock_dict["reason"] == "admin_confirmed"
+    assert lock_dict["event_id"] == out_alert.alert_event.event_id
+    assert lock_dict["ttl_sec"] == 45
+    assert "ts" in lock_dict and "nonce" in lock_dict
 
     # Before TTL expires (t=54.0 < 10.0 + 45.0), still LOCKED
     sm.tick(54.0)

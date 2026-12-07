@@ -1,0 +1,7 @@
+{
+  "threshold": 0.9,
+  "smooth_windows": 1,
+  "consecutive_k": 1,
+  "max_fa_per_min_target": 0.2,
+  "note": "Điểm = trung bình smooth cửa sổ gần nhất của MỘT track; báo khi vượt ngưỡng k lần liên tiếp."
+}

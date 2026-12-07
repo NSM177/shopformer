@@ -8,11 +8,14 @@ Dùng chung cho notebook huấn luyện và script demo thời gian thực:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import cv2
 import numpy as np
 import torch
+
+from shoplift_iot.utils.hostenv import is_rpi_or_arm
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
@@ -100,22 +103,33 @@ def resize_rgb(frame_bgr: np.ndarray, size: int) -> np.ndarray:
 class Predictor:
     """Nạp bundle (model/ + preprocess.json + calibration.json) và chấm điểm một cửa sổ."""
 
-    def __init__(self, bundle_dir, device: str | None = None):
+    def __init__(self, bundle_dir, device: str | None = None, quantize_int8: bool | None = None):
         from transformers import VideoMAEForVideoClassification
         d = Path(bundle_dir)
         self.meta = json.loads((d / "preprocess.json").read_text(encoding="utf-8"))
         self.cal = json.loads((d / "calibration.json").read_text(encoding="utf-8"))
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.model = VideoMAEForVideoClassification.from_pretrained(d / "model").to(self.device).eval()
-        lbl_map = getattr(self.model.config, "label2id", {}) or {}
-        self.pos = int(lbl_map.get("shoplifting", lbl_map.get("LABEL_1", lbl_map.get("crime", 1))))
+
+        use_int8 = is_rpi_or_arm() if quantize_int8 is None else bool(quantize_int8)
+        if use_int8 and self.device == "cpu":
+            try:
+                torch.set_num_threads(min(4, os.cpu_count() or 4))
+                self.model = torch.ao.quantization.quantize_dynamic(
+                    self.model, {torch.nn.Linear}, dtype=torch.qint8
+                )
+            except Exception:
+                pass
+
+        lbl_map = {str(k).lower(): v for k, v in getattr(self.model.config, "label2id", {}).items()}
+        self.pos = int(lbl_map.get("shoplifting", lbl_map.get("label_1", lbl_map.get("crime", 1))))
         self.n_frames = int(self.meta["num_frames"])
         self.size = int(self.meta["size"])
         self.mean, self.std = self.meta["mean"], self.meta["std"]
         self.threshold = float(self.cal["threshold"])
         self.clip_sec = float(self.meta["clip_sec"])
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def predict(self, frames_rgb: np.ndarray) -> float:
         """frames_rgb: uint8 [n_frames, size, size, 3]. Trả xác suất 'shoplifting'."""
         x = to_tensor(frames_rgb, self.mean, self.std).unsqueeze(0).to(self.device)

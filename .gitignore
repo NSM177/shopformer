@@ -27,6 +27,11 @@ clips/
 
 # Data checking tools, helpers, label tools and outputs
 check_out/
+check_out/user_video_frames/
+user_video_frames/
+*_frames/
+_to_delete/
+_backup_*/
 check_data.py
 checkdata.py
 label_helper.py
@@ -66,6 +71,7 @@ scripts/verify_package.py
 # Environment variables & secrets
 .env
 .env.*
+!.env.example
 
 # Third-party cloned repositories
 third_party/

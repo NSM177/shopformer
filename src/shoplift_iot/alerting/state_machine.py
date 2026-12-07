@@ -69,19 +69,27 @@ class DecisionStateMachine:
         default_ttl_sec: int = 45,
         auto_lock: bool = False,
         cam_id: str = "cam_01",
+        store_id: str = "store_01",
     ) -> None:
         if consecutive_k <= 0:
             raise ValueError("consecutive_k must be >= 1.")
         if default_ttl_sec <= 0:
             raise ValueError("default_ttl_sec must be > 0.")
 
+        if bool(auto_lock):
+            raise RuntimeError(
+                "Vi phạm ràng buộc an toàn P0 (M17): auto_lock=True bị cấm tuyệt đối! "
+                "Hệ thống từ chối khởi động. Chỉ Admin mới được phép khóa cửa sau khi xem xét."
+            )
+
         self.threshold = float(threshold)
         self.consecutive_k = int(consecutive_k)
         self.cooldown_sec = max(0.0, float(cooldown_sec))
         self.wait_admin_sec = max(1.0, float(wait_admin_sec))
         self.default_ttl_sec = int(default_ttl_sec)
-        self.auto_lock = bool(auto_lock)  # Safety constraint #1: MUST default to False
+        self.auto_lock = False  # Safety constraint #1: MUST always be False
         self.cam_id = str(cam_id)
+        self.store_id = str(store_id or "store_01")
 
         self._contexts: dict[int, TrackDecisionContext] = {}
 
@@ -125,6 +133,7 @@ class DecisionStateMachine:
             default_ttl_sec=int(door_cfg.get("default_ttl_sec", 45)),
             auto_lock=bool(alert_cfg.get("auto_lock", False)),
             cam_id=str(cam_id_override or mqtt_cfg.get("cam_id", "cam_01")),
+            store_id=str(mqtt_cfg.get("store_id", "store_01")),
         )
 
     def get_context(self, track_id: int) -> TrackDecisionContext:
@@ -229,21 +238,10 @@ class DecisionStateMachine:
                     score=val,
                     threshold=self.threshold,
                     clip_path=clip_path,
+                    store_id=self.store_id,
                 )
 
-                auto_cmd: DoorCommand | None = None
-                if self.auto_lock:
-                    ctx.transition_to(DecisionState.WAIT_ADMIN)
-                    ctx.transition_to(DecisionState.LOCKED)
-                    ctx.wait_admin_deadline = None
-                    ctx.lock_deadline = ts + float(self.default_ttl_sec)
-                    auto_cmd = DoorCommand(
-                        action="lock",
-                        reason="auto_lock",
-                        event_id=event_id,
-                        ttl_sec=self.default_ttl_sec,
-                    )
-
+                # M17 Safety Constraint: Alert NEVER auto-locks the door (auto_door_cmd is permanently None)
                 return DecisionOutput(
                     track_id=ctx.track_id,
                     state=ctx.state,
@@ -251,7 +249,7 @@ class DecisionStateMachine:
                     score=val,
                     threshold=self.threshold,
                     alert_event=alert_ev,
-                    auto_door_cmd=auto_cmd,
+                    auto_door_cmd=None,
                 )
         else:
             ctx.consecutive_windows = 0

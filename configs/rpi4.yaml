@@ -1,0 +1,61 @@
+# Cau hinh toi uu cho Raspberry Pi 4 (CPU ARM Cortex-A72, khong GPU)
+paths:
+  data_dir: "data/raw/PoseLift"
+  pose_train_dir: "data/raw/PoseLift/pose/train"
+  pose_test_dir: "data/raw/PoseLift/pose/test"
+  gt_mask_dir: "data/raw/PoseLift/gt/test_frame_mask"
+  checkpoints_dir: "checkpoints"
+  bundle_dir: "checkpoints/shopformer_v1"
+  gcae_ckpt: "checkpoints/gcae_best.pt"
+  shopformer_ckpt: "checkpoints/shopformer_best.pt"
+  threshold_file: "checkpoints/threshold.json"
+  clips_dir: "data/clips"
+  uploads_dir: "data/uploads"
+  db_path: "data/events.db"
+
+video:
+  target_fps: 10
+  vid_res: [640, 480]
+  swap_yx_from_poselift_json: true
+
+pose_track:
+  # Dung yolov8n.pt (hoac yolov8n.onnx / yolov8n_ncnn_model sau khi chay scripts/export_rpi4.py)
+  yolo_model: "models/yolov8n.pt"
+  tracker_config: "configs/bytetrack_cctv.yaml"
+  conf_threshold: 0.30
+  iou_threshold: 0.45
+  imgsz: 320
+  max_coast_frames: 10
+  device: "cpu"
+
+person_clips:
+  margin_ratio: 0.18
+  square: true
+  clip_sec: 3.0
+  # Tang hop_sec len 2.0s de giam 50% so lan goi VideoMAE tren CPU ARM
+  hop_sec: 2.0
+  num_frames: 16
+  frame_size: 224
+  min_span_ratio: 0.75
+  min_frames: 12
+  stale_sec: 6.0
+
+alerting:
+  calibration_percentile: 99.0
+  default_threshold: 0.55
+  score_smooth_window: 2
+  consecutive_windows_k: 2
+  cooldown_seconds: 10.0
+  wait_admin_seconds: 30.0
+  auto_lock: false
+  clip_duration_seconds: 5.0
+
+door:
+  default_ttl_sec: 45
+  max_ttl_sec: 120
+  watchdog_sec: 10.0
+  gpio_pin: 18
+  servo_pin: 18
+  buzzer_pin: 23
+  led_red_pin: 24
+  led_green_pin: 25

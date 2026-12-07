@@ -1,9 +1,10 @@
 # Hệ thống Camera Phát hiện Hành vi Nghi Trộm, Cảnh báo Admin & Điều khiển Khóa Cửa An toàn (YOLO + ByteTrack + VideoMAE / Shopformer + MQTT + ESP32)
 
 > **Lưu ý Đạo đức, Quyền riêng tư & Phạm vi Sử dụng**:
-> Đây là **đồ án demo học thuật ở trường**, không sử dụng cho mục đích thương mại (tuân thủ giấy phép phi thương mại **CC BY-NC 4.0** của bộ dữ liệu PoseLift).
-> - Hệ thống **chỉ phát CẢNH BÁO "hành vi nghi ngờ"** để nhân viên/admin xem xét video clip ngắn và tự quyết định.
-> - **Không** tự động khóa cửa (`auto_lock: false`), **không** nhận diện khuôn mặt hay định danh cá nhân (chỉ dùng `track_id` tạm thời từ ByteTrack).
+> Đây là **đồ án demo học thuật ở trường**, không sử dụng cho mục đích thương mại (tuân thủ giấy phép phi thương mại **CC BY-NC 4.0** của bộ dữ liệu PoseLift và VideoMAE).
+> - Hệ thống **chỉ phát CẢNH BÁO "cần người xem xét"** để nhân viên/admin xem xét video clip ngắn và tự quyết định, tuyệt đối không phải kết luận có hành vi trộm cắp.
+> - **Không** tự động khóa cửa (`auto_lock: false`), **không** nhận diện khuôn mặt hay định danh cá nhân (chỉ dùng `track_id` tạm thời từ ByteTrack, đặt lại mỗi phiên).
+> - **Chỉ dùng video của người đã đồng ý (explicit consent)**; không lưu ảnh trích xuất của người thật vào kho mã nguồn hay đưa lên dataset công khai.
 
 ---
 

@@ -3,22 +3,25 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from contextlib import asynccontextmanager
+import hmac
 import json
 import os
 from pathlib import Path
+import secrets
 import time
-from typing import Any, Iterator, Mapping
+from typing import Any, Mapping
 
-import cv2
+DEFAULT_ADMIN_TOKEN = "shopformer-admin-secret-2026"
+
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 try:
     import httpx
 except ImportError:
     httpx = None
-import numpy as np
 import paho.mqtt.client as mqtt
 from pydantic import BaseModel
 import uvicorn
@@ -26,29 +29,14 @@ import uvicorn
 from shoplift_iot.actuators.door_controller import DoorController
 from shoplift_iot.config import PROJECT_ROOT, AppConfig, load_app_config
 from shoplift_iot.contracts import DoorCommand, DoorStatus, to_vn_iso
+from shoplift_iot.dashboard.clips import build_clips_router
 from shoplift_iot.dashboard.db import EventDatabase
+from shoplift_iot.dashboard.events import build_events_router
+from shoplift_iot.dashboard.pipeline_proxy import build_pipeline_router
 from shoplift_iot.messaging.mqtt_pub import MQTTPublisher
 from shoplift_iot.messaging.telegram_bot import TelegramAlertBot
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "index.html"
-
-
-class DecisionRequest(BaseModel):
-    """Request body for updating human review decision on an alert event."""
-
-    decision: str
-
-
-class EventCreateRequest(BaseModel):
-    """Request body for registering an alert event via HTTP API."""
-
-    event_id: str
-    ts: str
-    cam_id: str
-    track_id: int
-    score: float
-    threshold: float
-    clip_path: str
 
 
 class DoorCommandRequest(BaseModel):
@@ -59,6 +47,14 @@ class DoorCommandRequest(BaseModel):
     event_id: str = ""
     ttl_sec: int = 45
     actor: str = "admin_dashboard"
+    token: str | None = None
+
+
+class AdminLoginRequest(BaseModel):
+    """Request body for authenticating an Admin session."""
+
+    password: str = ""
+    token: str = ""
 
 
 class MQTTEventSubscriber:
@@ -95,6 +91,13 @@ class MQTTEventSubscriber:
         self.published_door_commands: list[dict[str, Any]] = []
 
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        mqtt_u = os.environ.get("MQTT_DASHBOARD_USER") or os.environ.get("MQTT_USERNAME") or "dashboard"
+        mqtt_p = os.environ.get("MQTT_DASHBOARD_PASS") or os.environ.get("MQTT_PASSWORD") or "dashboard_secret_2026"
+        if mqtt_u and hasattr(self._client, "username_pw_set"):
+            try:
+                self._client.username_pw_set(mqtt_u, mqtt_p)
+            except Exception:
+                pass
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
         self._client.on_message = self._on_message
@@ -203,71 +206,6 @@ class MQTTEventSubscriber:
             self._running = False
 
 
-def _ensure_webm_clip(mp4_file: Path) -> Path | None:
-    """Convert an OpenCV `mp4v` clip into a browser-native `VP80` `.webm` file if not already cached."""
-    if not mp4_file.exists():
-        return None
-    webm_file = mp4_file.with_suffix(".webm")
-    if webm_file.exists() and webm_file.stat().st_size > 0:
-        return webm_file
-
-    cap = cv2.VideoCapture(str(mp4_file))
-    if not cap.isOpened():
-        return None
-    fps = float(cap.get(cv2.CAP_PROP_FPS) or 15.0)
-    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 224)
-    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 224)
-    writer = cv2.VideoWriter(str(webm_file), cv2.VideoWriter_fourcc(*"VP80"), fps, (w, h))
-    if not writer.isOpened():
-        cap.release()
-        return None
-    frames_written = 0
-    while True:
-        ok, frame = cap.read()
-        if not ok or frame is None:
-            break
-        writer.write(frame)
-        frames_written += 1
-    cap.release()
-    writer.release()
-    return webm_file if (frames_written > 0 and webm_file.exists()) else None
-
-
-def _stream_mp4_as_mjpeg(clip_file: Path) -> Iterator[bytes]:
-    """Read an MP4 clip with OpenCV and yield MJPEG multipart frames for universal browser playback."""
-    if not clip_file.exists():
-        blank = np.zeros((270, 480, 3), dtype=np.uint8)
-        cv2.putText(blank, "Clip not found", (130, 140), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
-        ok, buf = cv2.imencode(".jpg", blank)
-        if ok:
-            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + buf.tobytes() + b"\r\n"
-        return
-
-    cap = cv2.VideoCapture(str(clip_file))
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    delay = 1.0 / fps if (fps and fps > 1.0) else (1.0 / 15.0)
-    frames_jpg: list[bytes] = []
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
-        ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-        if ok:
-            frames_jpg.append(buf.tobytes())
-    cap.release()
-
-    if not frames_jpg:
-        blank = np.zeros((270, 480, 3), dtype=np.uint8)
-        ok, buf = cv2.imencode(".jpg", blank)
-        if ok:
-            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + buf.tobytes() + b"\r\n"
-        return
-
-    for jpg in frames_jpg:
-        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
-        time.sleep(min(delay, 0.08))
-
-
 def create_app(
     config_path: Path | str | AppConfig | Mapping[str, Any] | None = None,
     db_path_override: Path | None = None,
@@ -289,6 +227,55 @@ def create_app(
     default_ttl_sec = int(door_cfg.get("default_ttl_sec", 45))
     max_ttl_sec = int(door_cfg.get("max_ttl_sec", 120))
     auto_lock = bool(cfg.alerting.get("auto_lock", False))
+    if auto_lock:
+        raise RuntimeError(
+            "Vi phạm ràng buộc an toàn P0 (M17): auto_lock=True bị cấm tuyệt đối! "
+            "Hệ thống từ chối khởi động. Chỉ Admin mới được phép khóa cửa."
+        )
+
+    def _get_admin_secret() -> str:
+        return (
+            os.environ.get("ADMIN_API_TOKEN")
+            or os.environ.get("DASHBOARD_ADMIN_TOKEN")
+            or os.environ.get("ADMIN_PASSWORD")
+            or DEFAULT_ADMIN_TOKEN
+        ).strip()
+
+    admin_sessions: dict[str, float] = {}
+    cmd_rate_timestamps: deque[float] = deque()
+    rate_limit_max_per_min = int(os.environ.get("DOOR_CMD_RATE_LIMIT", "15"))
+
+    def _verify_admin_auth(req_obj: Request, body_token: str | None = None) -> tuple[bool, str]:
+        """Verify admin token/session in constant time using hmac.compare_digest."""
+        secret = _get_admin_secret()
+        candidates: list[tuple[str, str]] = []
+        auth_hdr = req_obj.headers.get("authorization", "")
+        if auth_hdr.lower().startswith("bearer "):
+            candidates.append((auth_hdr[7:].strip(), "admin_bearer"))
+        x_tok = req_obj.headers.get("x-admin-token", "").strip()
+        if x_tok:
+            candidates.append((x_tok, "admin_token"))
+        cookie_tok = req_obj.cookies.get("admin_session", "").strip()
+        if cookie_tok:
+            candidates.append((cookie_tok, "admin_session"))
+        if body_token and str(body_token).strip():
+            candidates.append((str(body_token).strip(), "admin_body_token"))
+
+        now_ts = time.monotonic()
+        # Clean expired sessions
+        for s_tok, exp in list(admin_sessions.items()):
+            if now_ts > exp:
+                admin_sessions.pop(s_tok, None)
+
+        for cand, src_name in candidates:
+            if not cand:
+                continue
+            if hmac.compare_digest(cand.encode("utf-8"), secret.encode("utf-8")):
+                return True, src_name
+            for s_tok in list(admin_sessions.keys()):
+                if hmac.compare_digest(cand.encode("utf-8"), s_tok.encode("utf-8")):
+                    return True, "admin_session"
+        return False, "unauthenticated"
 
     broker_host = os.environ.get("MQTT_BROKER_HOST", str(cfg.mqtt["broker_host"]))
     broker_port = int(os.environ.get("MQTT_BROKER_PORT", cfg.mqtt["broker_port"]))
@@ -371,68 +358,7 @@ def create_app(
         html_content = TEMPLATE_PATH.read_text(encoding="utf-8")
         return HTMLResponse(content=html_content)
 
-    @app.get("/api/events")
-    def list_events(limit: int = 100) -> dict[str, Any]:
-        events = db.list_events(limit=limit)
-        for ev in events:
-            ev["ts"] = to_vn_iso(str(ev.get("ts", "")))
-            if ev.get("decided_at"):
-                ev["decided_at"] = to_vn_iso(str(ev["decided_at"]))
-        return {"events": events}
-
-    @app.post("/api/events")
-    def create_event(req: EventCreateRequest) -> dict[str, Any]:
-        data = req.model_dump()
-        data["ts"] = to_vn_iso(str(data["ts"]))
-        saved = db.upsert_event(data)
-        if telegram_bot.is_enabled:
-            clip_file = clips_dir / Path(str(saved["clip_path"])).name
-            telegram_bot.send_alert(saved, clip_file=clip_file)
-        return {"event": saved}
-
-    @app.delete("/api/events")
-    @app.post("/api/events/reset")
-    def reset_events(delete_clips: bool = True) -> dict[str, int]:
-        deleted_events = db.clear_events()
-        deleted_clips = 0
-        if delete_clips and clips_dir.exists():
-            for clip_file in list(clips_dir.glob("*.mp4")) + list(clips_dir.glob("*.webm")):
-                try:
-                    clip_file.unlink()
-                    deleted_clips += 1
-                except OSError:
-                    pass
-        return {
-            "deleted_events": deleted_events,
-            "deleted_clips": deleted_clips,
-        }
-
-    @app.delete("/api/events/{event_id}")
-    def delete_single_event(event_id: str) -> dict[str, Any]:
-        ev = db.get_event(event_id)
-        if ev is None:
-            raise HTTPException(status_code=404, detail=f"Event '{event_id}' not found")
-        clip_path = ev.get("clip_path")
-        if clip_path:
-            p = Path(clip_path)
-            c_file = clips_dir / p.name
-            w_file = clips_dir / f"{p.stem}.webm"
-            for f in (c_file, w_file):
-                try:
-                    f.unlink(missing_ok=True)
-                except OSError:
-                    pass
-        db.delete_event(event_id)
-        return {"status": "deleted", "event_id": event_id}
-
-    @app.post("/api/events/{event_id}/decision")
-    def update_decision(event_id: str, req: DecisionRequest) -> dict[str, Any]:
-        if req.decision not in ("confirmed", "ignored"):
-            raise HTTPException(status_code=400, detail="Decision must be 'confirmed' or 'ignored'")
-        updated = db.update_decision(event_id, req.decision)
-        if updated is None:
-            raise HTTPException(status_code=404, detail=f"Event '{event_id}' not found")
-        return {"event": updated}
+    app.include_router(build_events_router(db, telegram_bot, clips_dir))
 
     @app.get("/api/door/status")
     def get_door_status(limit_logs: int = 20) -> dict[str, Any]:
@@ -452,9 +378,78 @@ def create_app(
             "logs": db.list_door_logs(limit=limit_logs),
         }
 
+    @app.post("/api/auth/login")
+    def admin_login(req: AdminLoginRequest, response: Response) -> dict[str, Any]:
+        """Authenticate admin password/token in constant time and issue a session token."""
+        secret = _get_admin_secret()
+        provided = (req.password or req.token or "").strip()
+        if not provided or not hmac.compare_digest(provided.encode("utf-8"), secret.encode("utf-8")):
+            door_controller._write_audit_log(
+                actor="unauthenticated",
+                action="login_failed",
+                reason="invalid_admin_credentials",
+                event_id="",
+                ttl_sec=0,
+                resulting_state=door_controller.state,
+            )
+            raise HTTPException(status_code=401, detail="Sai mật khẩu hoặc token Admin (401 Unauthorized)")
+        session_tok = secrets.token_hex(24)
+        admin_sessions[session_tok] = time.monotonic() + 3600.0 * 8
+        response.set_cookie(key="admin_session", value=session_tok, httponly=True, samesite="lax")
+        door_controller._write_audit_log(
+            actor="admin_session",
+            action="login_success",
+            reason="admin_login",
+            event_id="",
+            ttl_sec=0,
+            resulting_state=door_controller.state,
+        )
+        return {"status": "authenticated", "token": session_tok}
+
     @app.post("/api/door/cmd")
-    def send_door_command(req: DoorCommandRequest) -> dict[str, Any]:
+    def send_door_command(req: DoorCommandRequest, request: Request) -> dict[str, Any]:
         action = str(req.action or "").strip().lower()
+        ok_auth, auth_actor = _verify_admin_auth(request, body_token=req.token)
+        if not ok_auth:
+            door_controller._write_audit_log(
+                actor="unauthenticated",
+                action=f"rejected_{action or 'unknown'}",
+                reason="unauthorized_401",
+                event_id=str(req.event_id or ""),
+                ttl_sec=0,
+                resulting_state=door_controller.state,
+            )
+            db.log_door_command(
+                action=f"rejected_{action or 'unknown'}",
+                reason="unauthorized_401",
+                event_id=str(req.event_id or ""),
+                ttl_sec=0,
+                actor="unauthenticated",
+            )
+            raise HTTPException(
+                status_code=401,
+                detail="Yêu cầu xác thực Admin (token/session) để điều khiển cửa (401 Unauthorized)",
+            )
+
+        # Rate limiting (sliding 60s window)
+        now_m = time.monotonic()
+        while cmd_rate_timestamps and (now_m - cmd_rate_timestamps[0]) > 60.0:
+            cmd_rate_timestamps.popleft()
+        if len(cmd_rate_timestamps) >= rate_limit_max_per_min:
+            door_controller._write_audit_log(
+                actor=auth_actor,
+                action=f"rate_limited_{action}",
+                reason="rate_limit_exceeded_429",
+                event_id=str(req.event_id or ""),
+                ttl_sec=0,
+                resulting_state=door_controller.state,
+            )
+            raise HTTPException(
+                status_code=429,
+                detail="Quá giới hạn tần suất lệnh điều khiển cửa (429 Too Many Requests)",
+            )
+        cmd_rate_timestamps.append(now_m)
+
         if action not in ("lock", "unlock"):
             raise HTTPException(status_code=400, detail="Action must be 'lock' or 'unlock'")
 
@@ -474,96 +469,13 @@ def create_app(
         if action == "unlock":
             object.__setattr__(cmd, "ttl_sec", 0)
 
-        actor = str(req.actor or "admin_dashboard")
+        actor = str(req.actor or auth_actor or "admin_dashboard")
         return _execute_door_command(cmd, actor=actor)
 
-    @app.get("/clips/{clip_name}")
-    @app.get("/data/clips/{clip_name}")
-    def get_clip_file(clip_name: str) -> FileResponse:
-        safe_name = Path(clip_name).name
-        target = clips_dir / safe_name
-        if not target.exists():
-            raise HTTPException(status_code=404, detail="Clip file not found")
-        media_type = "video/webm" if safe_name.endswith(".webm") else "video/mp4"
-        return FileResponse(path=str(target), media_type=media_type, filename=safe_name)
-
-    @app.get("/api/clips/{clip_name}/webm")
-    def get_clip_webm(clip_name: str) -> FileResponse:
-        safe_name = Path(clip_name).name
-        target_mp4 = clips_dir / safe_name
-        if not target_mp4.exists():
-            raise HTTPException(status_code=404, detail="Clip file not found")
-        webm_path = _ensure_webm_clip(target_mp4)
-        if webm_path is None or not webm_path.exists():
-            return FileResponse(path=str(target_mp4), media_type="video/mp4", filename=safe_name)
-        return FileResponse(path=str(webm_path), media_type="video/webm", filename=webm_path.name)
-
-    @app.get("/api/clips/{clip_name}/mjpeg")
-    def stream_clip_mjpeg(clip_name: str) -> StreamingResponse:
-        safe_name = Path(clip_name).name
-        target = clips_dir / safe_name
-        return StreamingResponse(
-            _stream_mp4_as_mjpeg(target),
-            media_type="multipart/x-mixed-replace; boundary=frame",
-        )
-
-    pipeline_service_url = os.environ.get("PIPELINE_SERVICE_URL", "http://localhost:8001").rstrip("/")
-
-    @app.get("/api/pipeline/stream/{cam_id}.mjpg")
-    async def proxy_pipeline_stream(cam_id: str) -> StreamingResponse:
-        """Stream live MJPEG feed from pipeline service through dashboard proxy."""
-        if httpx is None:
-            raise HTTPException(status_code=503, detail="Thư viện httpx chưa được cài đặt.")
-        stream_url = f"{pipeline_service_url}/stream/{cam_id}.mjpg"
-
-        async def _iter_mjpeg():
-            async with httpx.AsyncClient(timeout=None) as client:
-                async with client.stream("GET", stream_url) as resp:
-                    async for chunk in resp.aiter_bytes(chunk_size=4096):
-                        yield chunk
-
-        return StreamingResponse(
-            _iter_mjpeg(),
-            media_type="multipart/x-mixed-replace; boundary=frame",
-        )
-
-    @app.api_route("/api/pipeline/{subpath:path}", methods=["GET", "POST", "PUT", "DELETE"])
-    async def proxy_to_pipeline(subpath: str, request: Request) -> Response:
-        """Proxy REST calls from dashboard to pipeline service on port 8001."""
-        if httpx is None:
-            raise HTTPException(
-                status_code=503,
-                detail="Thư viện httpx chưa được cài đặt trong môi trường dashboard. Hãy gọi trực tiếp tới cổng 8001.",
-            )
-        target_url = f"{pipeline_service_url}/api/{subpath}"
-        if request.url.query:
-            target_url += f"?{request.url.query}"
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            req_headers = dict(request.headers)
-            req_headers.pop("host", None)
-            req_headers.pop("content-length", None)
-            body = await request.body()
-            try:
-                resp = await client.request(
-                    method=request.method,
-                    url=target_url,
-                    headers=req_headers,
-                    content=body,
-                )
-                resp_headers = dict(resp.headers)
-                resp_headers.pop("content-encoding", None)
-                resp_headers.pop("content-length", None)
-                return Response(
-                    content=resp.content,
-                    status_code=resp.status_code,
-                    headers=resp_headers,
-                    media_type=resp.headers.get("content-type"),
-                )
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"Không kết nối được dịch vụ pipeline tại {target_url}: {exc}",
-                ) from exc
+    app.include_router(build_clips_router(clips_dir))
+    app.include_router(
+        build_pipeline_router(os.environ.get("PIPELINE_SERVICE_URL", "http://localhost:8001"))
+    )
 
     return app
 

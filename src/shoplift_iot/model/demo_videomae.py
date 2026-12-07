@@ -37,7 +37,7 @@ for _p in (str(HERE_DIR), str(SRC_DIR), str(PROJECT_ROOT)):
 
 from shoplift_iot.alerting.state_machine import DecisionState, DecisionStateMachine  # noqa: E402
 from shoplift_iot.config import load_app_config  # noqa: E402
-from shoplift_iot.contracts import AlertEvent, PersonPose  # noqa: E402
+from shoplift_iot.contracts import AlertEvent  # noqa: E402
 from shoplift_iot.vision.person_clips import (  # noqa: E402
     PersonClipBuffer,
     PersonClipExtractor,

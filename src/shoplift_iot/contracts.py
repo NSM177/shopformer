@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import time
 from typing import Any
 import uuid
 
@@ -96,6 +97,9 @@ class AlertEvent:
     score: float
     threshold: float
     clip_path: str
+    store_id: str = "store_01"
+    needs_review: bool = True
+    version: str = "1.0"
 
     @classmethod
     def create(
@@ -107,6 +111,9 @@ class AlertEvent:
         clip_path: str,
         event_id: str | None = None,
         ts: str | None = None,
+        store_id: str = "store_01",
+        needs_review: bool = True,
+        version: str = "1.0",
     ) -> AlertEvent:
         """Create an AlertEvent with a standard UUID4 `event_id` and ISO-8601 UTC+7 timestamp."""
         return cls(
@@ -117,29 +124,39 @@ class AlertEvent:
             score=float(score),
             threshold=float(threshold),
             clip_path=str(clip_path),
+            store_id=str(store_id or "store_01"),
+            needs_review=bool(needs_review),
+            version=str(version or "1.0"),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize AlertEvent to the strict MQTT JSON payload dictionary."""
+        """Serialize AlertEvent to the strict MQTT JSON payload dictionary (M16)."""
+        thr_val = round(float(self.threshold), 6)
         return {
             "event_id": self.event_id,
             "ts": self.ts,
+            "store_id": self.store_id,
             "cam_id": self.cam_id,
             "track_id": int(self.track_id),
             "score": round(float(self.score), 6),
-            "threshold": round(float(self.threshold), 6),
+            "threshold": thr_val,
+            "thr": thr_val,
+            "needs_review": bool(self.needs_review),
+            "version": str(self.version),
             "clip_path": self.clip_path,
         }
 
 
 @dataclass(slots=True)
 class DoorCommand:
-    """MQTT payload for `store/{store_id}/door/cmd`: `{action: 'lock'|'unlock', reason, event_id, ttl_sec}`."""
+    """MQTT payload for `store/{store_id}/door/cmd`: `{action: 'lock'|'unlock', reason, event_id, ttl_sec, ts, nonce}`."""
 
     action: str  # "lock" | "unlock"
     reason: str
     event_id: str
     ttl_sec: int = 45
+    ts: float = field(default_factory=lambda: round(time.time(), 3))
+    nonce: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def __post_init__(self) -> None:
         if self.action not in ("lock", "unlock"):
@@ -147,43 +164,52 @@ class DoorCommand:
         self.ttl_sec = int(self.ttl_sec)
         if self.action == "lock" and self.ttl_sec <= 0:
             raise ValueError("ttl_sec must be positive for 'lock' commands.")
+        self.ts = float(self.ts) if self.ts is not None else round(time.time(), 3)
+        self.nonce = str(self.nonce).strip() if self.nonce else uuid.uuid4().hex
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize DoorCommand to the strict MQTT JSON contract."""
+        """Serialize DoorCommand to the strict MQTT JSON contract with replay protection fields."""
         return {
             "action": self.action,
             "reason": str(self.reason),
             "event_id": str(self.event_id),
             "ttl_sec": int(self.ttl_sec),
+            "ts": float(self.ts),
+            "nonce": str(self.nonce),
         }
 
 
 @dataclass(slots=True)
 class DoorStatus:
-    """MQTT payload for `store/{store_id}/door/status`: `{state: 'locked'|'unlocked', ts, event_id}`."""
+    """MQTT payload for `store/{store_id}/door/status`: `{state: 'locked'|'unlocked', ts, event_id[, reason]}`."""
 
     state: str  # "locked" | "unlocked"
     ts: str
     event_id: str = ""
+    reason: str = ""
 
     def __post_init__(self) -> None:
         if self.state not in ("locked", "unlocked"):
             raise ValueError(f"Invalid door state '{self.state}'. Must be 'locked' or 'unlocked'.")
 
     @classmethod
-    def create(cls, state: str, event_id: str = "", ts: str | None = None) -> DoorStatus:
+    def create(cls, state: str, event_id: str = "", ts: str | None = None, reason: str = "") -> DoorStatus:
         """Create a DoorStatus with ISO-8601 Asia/Ho_Chi_Minh (+07:00) timestamp."""
         return cls(
             state=state,
             ts=to_vn_iso(ts),
             event_id=str(event_id),
+            reason=str(reason or ""),
         )
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize DoorStatus to the strict MQTT JSON contract."""
-        return {
+        out: dict[str, Any] = {
             "state": self.state,
             "ts": self.ts,
             "event_id": str(self.event_id),
         }
+        if self.reason:
+            out["reason"] = self.reason
+        return out
 

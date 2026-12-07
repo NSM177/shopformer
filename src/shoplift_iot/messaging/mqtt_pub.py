@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 from pathlib import Path
 from typing import Any, Mapping
@@ -16,10 +16,14 @@ from shoplift_iot.contracts import AlertEvent
 REQUIRED_KEYS = (
     "event_id",
     "ts",
+    "store_id",
     "cam_id",
     "track_id",
     "score",
     "threshold",
+    "thr",
+    "needs_review",
+    "version",
     "clip_path",
 )
 
@@ -51,6 +55,15 @@ class MQTTPublisher:
         )
 
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        import os
+
+        mqtt_u = os.environ.get("MQTT_PIPELINE_USER") or os.environ.get("MQTT_USERNAME") or "pipeline"
+        mqtt_p = os.environ.get("MQTT_PIPELINE_PASS") or os.environ.get("MQTT_PASSWORD") or "pipeline_secret_2026"
+        if mqtt_u and hasattr(self._client, "username_pw_set"):
+            try:
+                self._client.username_pw_set(mqtt_u, mqtt_p)
+            except Exception:
+                pass
         self._client.will_set(
             self.status_topic,
             payload="offline",
@@ -102,12 +115,21 @@ class MQTTPublisher:
 
     @staticmethod
     def validate_payload(payload: dict[str, Any]) -> dict[str, Any]:
-        """Ensure payload has exact required keys and no raw image/video data."""
+        """Ensure payload has exact required keys (M16) and no raw image/video/PII data."""
+        normalized = dict(payload)
+        if "threshold" not in normalized and "thr" in normalized:
+            normalized["threshold"] = normalized["thr"]
+        if "thr" not in normalized and "threshold" in normalized:
+            normalized["thr"] = normalized["threshold"]
+        normalized.setdefault("store_id", "store_01")
+        normalized.setdefault("needs_review", True)
+        normalized.setdefault("version", "1.0")
+
         clean: dict[str, Any] = {}
         for key in REQUIRED_KEYS:
-            if key not in payload:
+            if key not in normalized:
                 raise ValueError(f"Missing required MQTT payload field: '{key}'")
-            clean[key] = payload[key]
+            clean[key] = normalized[key]
         return clean
 
     def publish_event(self, event: AlertEvent | dict[str, Any]) -> bool:

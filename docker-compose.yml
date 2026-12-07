@@ -3,9 +3,28 @@ services:
     image: eclipse-mosquitto:2
     container_name: shopformer-mosquitto
     ports:
-      - "1883:1883"
+      - "${MQTT_BIND_IP:-127.0.0.1}:1883:1883"
+    environment:
+      - MQTT_DASHBOARD_USER=${MQTT_DASHBOARD_USER:-dashboard}
+      - MQTT_DASHBOARD_PASS=${MQTT_DASHBOARD_PASS:-dashboard_secret_2026}
+      - MQTT_PIPELINE_USER=${MQTT_PIPELINE_USER:-pipeline}
+      - MQTT_PIPELINE_PASS=${MQTT_PIPELINE_PASS:-pipeline_secret_2026}
+      - MQTT_DOOR_USER=${MQTT_DOOR_USER:-door}
+      - MQTT_DOOR_PASS=${MQTT_DOOR_PASS:-door_secret_2026}
+    command:
+      - sh
+      - -c
+      - >-
+        rm -f /tmp/mosquitto_passwd &&
+        mosquitto_passwd -b -c /tmp/mosquitto_passwd "$${MQTT_DASHBOARD_USER}" "$${MQTT_DASHBOARD_PASS}" &&
+        mosquitto_passwd -b /tmp/mosquitto_passwd "$${MQTT_PIPELINE_USER}" "$${MQTT_PIPELINE_PASS}" &&
+        mosquitto_passwd -b /tmp/mosquitto_passwd "$${MQTT_DOOR_USER}" "$${MQTT_DOOR_PASS}" &&
+        chown mosquitto:mosquitto /tmp/mosquitto_passwd &&
+        chmod 0600 /tmp/mosquitto_passwd &&
+        exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
     volumes:
       - ./configs/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./configs/mosquitto_acl.conf:/mosquitto/config/mosquitto_acl.conf:ro
     restart: unless-stopped
 
   dashboard:
@@ -18,6 +37,9 @@ services:
     environment:
       - MQTT_BROKER_HOST=mosquitto
       - MQTT_BROKER_PORT=1883
+      - MQTT_DASHBOARD_USER=${MQTT_DASHBOARD_USER:-dashboard}
+      - MQTT_DASHBOARD_PASS=${MQTT_DASHBOARD_PASS:-dashboard_secret_2026}
+      - ADMIN_API_TOKEN=${ADMIN_API_TOKEN:-shopformer-admin-secret-2026}
       - STORE_ID=${STORE_ID:-store_01}
       - PIPELINE_SERVICE_URL=${PIPELINE_SERVICE_URL:-http://pipeline:8001}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
@@ -55,6 +77,8 @@ services:
     environment:
       - MQTT_BROKER_HOST=mosquitto
       - MQTT_BROKER_PORT=1883
+      - MQTT_DOOR_USER=${MQTT_DOOR_USER:-door}
+      - MQTT_DOOR_PASS=${MQTT_DOOR_PASS:-door_secret_2026}
       - STORE_ID=${STORE_ID:-store_01}
     volumes:
       - ./data:/app/data
@@ -75,8 +99,12 @@ services:
     environment:
       - MQTT_BROKER_HOST=mosquitto
       - MQTT_BROKER_PORT=1883
+      - MQTT_PIPELINE_USER=${MQTT_PIPELINE_USER:-pipeline}
+      - MQTT_PIPELINE_PASS=${MQTT_PIPELINE_PASS:-pipeline_secret_2026}
       - STORE_ID=${STORE_ID:-store_01}
       - CAM_ID=${CAM_ID:-cam_01}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./data:/app/data
       - ./configs:/app/configs:ro

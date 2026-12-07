@@ -189,9 +189,24 @@ def test_dashboard_door_control_and_audit_log(tmp_path: Path) -> None:
     assert st_json["auto_lock"] is False
     assert st_json["default_ttl_sec"] == 45
 
-    # 3. Admin issues LOCK command with TTL=45s
+    # 3. M17: Unauthenticated request to /api/door/cmd MUST return 401 and door stays unlocked
+    res_unauth = client.post(
+        "/api/door/cmd",
+        json={
+            "action": "lock",
+            "reason": "unauth_attempt",
+            "event_id": "evt_door_01",
+            "ttl_sec": 45,
+        },
+    )
+    assert res_unauth.status_code == 401
+    assert client.get("/api/door/status").json()["door_status"]["state"] == "unlocked"
+
+    # 3b. Admin logs in via /api/auth/login or passes X-Admin-Token and issues LOCK command with TTL=45s
+    auth_headers = {"X-Admin-Token": "shopformer-admin-secret-2026"}
     res_lock = client.post(
         "/api/door/cmd",
+        headers=auth_headers,
         json={
             "action": "lock",
             "reason": "admin_dashboard:confirm_lock",
@@ -204,17 +219,16 @@ def test_dashboard_door_control_and_audit_log(tmp_path: Path) -> None:
     lock_data = res_lock.json()
     assert lock_data["door_status"]["state"] == "locked"
     assert lock_data["door_status"]["event_id"] == "evt_door_01"
-    assert lock_data["command"] == {
-        "action": "lock",
-        "reason": "admin_dashboard:confirm_lock",
-        "event_id": "evt_door_01",
-        "ttl_sec": 45,
-    }
+    assert lock_data["command"]["action"] == "lock"
+    assert lock_data["command"]["reason"] == "admin_dashboard:confirm_lock"
+    assert lock_data["command"]["event_id"] == "evt_door_01"
+    assert lock_data["command"]["ttl_sec"] == 45
     assert len(app.state.subscriber.published_door_commands) == 1
 
     # 4. Admin issues priority UNLOCK command -> immediately unlocked
     res_unlock = client.post(
         "/api/door/cmd",
+        headers=auth_headers,
         json={
             "action": "unlock",
             "reason": "admin_dashboard:priority_unlock",
@@ -226,17 +240,17 @@ def test_dashboard_door_control_and_audit_log(tmp_path: Path) -> None:
     assert res_unlock.status_code == 200
     assert res_unlock.json()["door_status"]["state"] == "unlocked"
 
-    # 5. Check SQLite door_logs and file audit_log both have 2 entries
+    # 5. Check SQLite door_logs and file audit_log record unauth + lock + unlock entries
     res_st_after = client.get("/api/door/status").json()
-    assert len(res_st_after["logs"]) == 2
+    assert len(res_st_after["logs"]) >= 2
     assert res_st_after["logs"][0]["action"] == "unlock"
     assert res_st_after["logs"][1]["action"] == "lock"
     assert audit_log.exists()
-    assert len(audit_log.read_text(encoding="utf-8").strip().splitlines()) == 2
+    assert len(audit_log.read_text(encoding="utf-8").strip().splitlines()) >= 2
 
-    # 6. Invalid action or non-positive ttl_sec for lock returns 400
-    assert client.post("/api/door/cmd", json={"action": "invalid"}).status_code == 400
-    assert client.post("/api/door/cmd", json={"action": "lock", "ttl_sec": 0}).status_code == 400
+    # 6. Invalid action or non-positive ttl_sec for lock returns 400 (when authenticated)
+    assert client.post("/api/door/cmd", headers=auth_headers, json={"action": "invalid"}).status_code == 400
+    assert client.post("/api/door/cmd", headers=auth_headers, json={"action": "lock", "ttl_sec": 0}).status_code == 400
 
 
 def test_mqtt_subscriber_door_and_cam_status_sync(tmp_path: Path) -> None:
@@ -328,12 +342,12 @@ def test_telegram_bot_alert_and_admin_commands(tmp_path: Path, monkeypatch) -> N
         {"message": {"chat": {"id": "998877"}, "from": {"username": "admin_user"}, "text": "/lock evt_tg_01 60"}}
     )
     assert cmd_lock is not None
-    assert cmd_lock.to_dict() == {
-        "action": "lock",
-        "reason": "admin_telegram:lock",
-        "event_id": "evt_tg_01",
-        "ttl_sec": 60,
-    }
+    cmd_dict = cmd_lock.to_dict()
+    assert cmd_dict["action"] == "lock"
+    assert cmd_dict["reason"] == "admin_telegram:lock"
+    assert cmd_dict["event_id"] == "evt_tg_01"
+    assert cmd_dict["ttl_sec"] == 60
+    assert "ts" in cmd_dict and "nonce" in cmd_dict
 
     # Authorized admin chat_id issues /unlock
     cmd_unlock = bot.handle_update(

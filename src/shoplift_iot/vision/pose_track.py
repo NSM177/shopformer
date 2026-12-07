@@ -20,6 +20,23 @@ def _resolve_device(requested: str) -> str:
     return requested
 
 
+def _compute_bbox_iou(box1: np.ndarray, box2: np.ndarray) -> float:
+    """Compute Intersection over Union (IoU) between two center-xywh bounding boxes."""
+    x1_a, y1_a = box1[0] - box1[2] / 2.0, box1[1] - box1[3] / 2.0
+    x2_a, y2_a = box1[0] + box1[2] / 2.0, box1[1] + box1[3] / 2.0
+    x1_b, y1_b = box2[0] - box2[2] / 2.0, box2[1] - box2[3] / 2.0
+    x2_b, y2_b = box2[0] + box2[2] / 2.0, box2[1] + box2[3] / 2.0
+    ix1, iy1 = max(x1_a, x1_b), max(y1_a, y1_b)
+    ix2, iy2 = min(x2_a, x2_b), min(y2_a, y2_b)
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0
+    inter_area = float((ix2 - ix1) * (iy2 - iy1))
+    area_a = float((x2_a - x1_a) * (y2_a - y1_a))
+    area_b = float((x2_b - x1_b) * (y2_b - y1_b))
+    union = area_a + area_b - inter_area
+    return inter_area / max(1e-6, union)
+
+
 class PoseTracker:
     """Wrapper around Ultralytics YOLOv8-pose with integrated ByteTrack tracker."""
 
@@ -32,6 +49,7 @@ class PoseTracker:
         device: str = "cuda:0",
         yolo_instance: Any | None = None,
         max_coast_frames: int = 15,
+        imgsz: int = 640,
     ) -> None:
         """Initialize YOLOv8 + ByteTrack tracker with optional Kalman bbox coasting on short misses."""
         # Tìm trọng số: đường dẫn trong config -> cùng tên ở gốc project (Docker tải sẵn vào /app) ->
@@ -51,6 +69,7 @@ class PoseTracker:
         self.device = _resolve_device(device)
         self._model = yolo_instance
         self.max_coast_frames = max(0, int(max_coast_frames))
+        self.imgsz = max(160, int(imgsz))
         self.last_coasted_ids: set[int] = set()
         self.reset()
 
@@ -94,6 +113,7 @@ class PoseTracker:
             classes=[0],
             conf=self.conf_threshold,
             iou=self.iou_threshold,
+            imgsz=self.imgsz,
             device=self.device,
             verbose=False,
         )
@@ -119,6 +139,10 @@ class PoseTracker:
 
                 for idx, tid in enumerate(track_ids):
                     if int(classes[idx]) != 0:
+                        continue
+                    bw, bh = float(bboxes[idx][2]), float(bboxes[idx][3])
+                    # Lọc bỏ nhiễu: hộp quá nhỏ hoặc dẹp ngang bất thường (kệ hàng, quần áo gấp)
+                    if (bw * bh < 1200) or (bh / max(1.0, bw) < 0.55 and bh < 90):
                         continue
                     kp = (
                         kps_data[idx]
@@ -160,6 +184,11 @@ class PoseTracker:
                         xywh[3] = np.clip(xywh[3], 4.0, float(fh))
                         xywh[0] = np.clip(xywh[0], xywh[2] * 0.25, float(fw) - xywh[2] * 0.25)
                         xywh[1] = np.clip(xywh[1], xywh[3] * 0.25, float(fh) - xywh[3] * 0.25)
+
+                        # Bỏ qua box coasting nếu đã có một box người thật đang track tại cùng vị trí (tránh 2 khung đè lên nhau)
+                        if any(_compute_bbox_iou(xywh, p.bbox_xywh) > 0.20 for p in poses):
+                            continue
+
                         self.last_coasted_ids.add(tid_int)
                         poses.append(
                             PersonPose(
@@ -169,6 +198,14 @@ class PoseTracker:
                                 score=float(getattr(st, "score", 0.0)),
                             )
                         )
+
+        # Loại bỏ triệt để các bounding box bị trùng lặp (ví dụ: YOLO vừa detect nửa thân trên vừa detect cả người)
+        if len(poses) > 1:
+            clean_poses: list[PersonPose] = []
+            for p in sorted(poses, key=lambda x: (x.score, float(x.bbox_xywh[2] * x.bbox_xywh[3])), reverse=True):
+                if not any(_compute_bbox_iou(p.bbox_xywh, cp.bbox_xywh) > 0.25 for cp in clean_poses):
+                    clean_poses.append(p)
+            poses = clean_poses
 
         return poses
 
@@ -188,6 +225,7 @@ def load_tracker_from_config(
         device=str(pt_cfg["device"]),
         yolo_instance=yolo_instance,
         max_coast_frames=int(pt_cfg.get("max_coast_frames", 15)),
+        imgsz=int(pt_cfg.get("imgsz", 640)),
     )
 
 

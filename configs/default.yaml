@@ -20,7 +20,7 @@ video:
 pose_track:
   yolo_model: "models/yolov8s.pt"
   tracker_config: "configs/bytetrack_cctv.yaml"
-  conf_threshold: 0.15
+  conf_threshold: 0.35
   iou_threshold: 0.45
   max_coast_frames: 15
   device: "cuda:0"
@@ -81,7 +81,7 @@ evaluation:
 
 alerting:
   calibration_percentile: 99.0
-  default_threshold: 0.80
+  default_threshold: 0.55
   score_smooth_window: 2
   consecutive_windows_k: 2
   cooldown_seconds: 10.0
@@ -92,7 +92,17 @@ alerting:
 door:
   default_ttl_sec: 45
   max_ttl_sec: 120
-  gpio_pin: 26
+  watchdog_sec: 10.0
+  gpio_pin: 18
+  servo_pin: 18
+  buzzer_pin: 23
+  led_red_pin: 24
+  led_green_pin: 25
+  emergency_btn_pin: 17
+  reed_switch_pin: 27
+  reed_enabled: true
+  servo_open_angle: 0
+  servo_lock_angle: 90
   active_high: true
   fail_safe_state: "unlocked"
   cmd_topic_template: "store/{store_id}/door/cmd"

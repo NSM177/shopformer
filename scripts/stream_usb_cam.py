@@ -156,7 +156,7 @@ class MJPEGHandler(BaseHTTPRequestHandler):
                             + frame + b"\r\n"
                         )
                         self.wfile.write(part)
-            except (ConnectionResetError, BrokenPipeError):
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, ConnectionError):
                 pass
         else:
             self.send_error(404, "Not Found")
