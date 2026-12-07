@@ -79,6 +79,20 @@ class EdgeCameraNode:
         cap = cv2.VideoCapture(self.source, backend)
         if not cap.isOpened():
             cap = cv2.VideoCapture(self.source)
+        # Tu dong do sang /dev/video1..4 neu cam USB doi chi so khi rut ra cam lai
+        if not cap.isOpened() and isinstance(self.source, int):
+            for alt_idx in (0, 1, 2, 3, 4):
+                if alt_idx == self.source:
+                    continue
+                alt_cap = cv2.VideoCapture(alt_idx, backend)
+                if alt_cap.isOpened():
+                    ret, _ = alt_cap.read()
+                    if ret:
+                        print(f"[RPi4 Edge] Khong mo duoc index {self.source}, tu chuyen sang camera index {alt_idx}")
+                        self.source = alt_idx
+                        cap = alt_cap
+                        break
+                alt_cap.release()
         if not cap.isOpened():
             raise RuntimeError(f"Khong mo duoc camera/nguon video: {self.source}")
 
