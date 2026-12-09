@@ -42,12 +42,6 @@ AVAILABLE_MODELS: dict[str, dict[str, Any]] = {
         "bundle_dir": "models/videomae_tan",
         "description": "Model A (TanAlexanderlz - RGB Crop)",
     },
-    "awais1718": {
-        "key": "awais1718",
-        "name": "Model B",
-        "bundle_dir": "models/videomae_awais1718",
-        "description": "Model B (Awais1718 - Kinetics Finetuned)",
-    },
 }
 
 
@@ -232,8 +226,8 @@ class PipelineManager:
         self.model_type: str = "videomae"
         self.active_model_key: str = "tan"
         self.model_name: str = AVAILABLE_MODELS["tan"]["name"]
-        self.threshold: float = float(self.cfg.alerting.get("default_threshold", 0.55))
-        self.consecutive_k: int = int(self.cfg.alerting.get("consecutive_windows_k", 2))
+        self.threshold: float = float(self.cfg.alerting.get("default_threshold", 0.90))
+        self.consecutive_k: int = int(self.cfg.alerting.get("consecutive_windows_k", 3))
         self.smooth_windows: int = int(self.cfg.alerting.get("score_smooth_window", 2))
         self.cooldown_sec: float = float(self.cfg.alerting.get("cooldown_seconds", 10.0))
         self.wait_admin_sec: float = float(self.cfg.alerting.get("wait_admin_seconds", 30.0))
@@ -294,9 +288,9 @@ class PipelineManager:
             self.predictor = Predictor(self.bundle_dir)
             self._bundle_mtime = cur_mtime
             cal = getattr(self.predictor, "cal", {}) or {}
-            if "threshold" in cal:
+            if "default_threshold" not in self.cfg.alerting and "threshold" in cal:
                 self.threshold = float(cal["threshold"])
-            if "consecutive_k" in cal:
+            if "consecutive_windows_k" not in self.cfg.alerting and "consecutive_k" in cal:
                 self.consecutive_k = int(cal["consecutive_k"])
             if "smooth_windows" in cal:
                 self.smooth_windows = max(1, int(cal["smooth_windows"]))
@@ -321,11 +315,7 @@ class PipelineManager:
         """Update active detection thresholds, parameters, and selectable models."""
         with self._state_lock:
             if active_model is not None:
-                m_key = active_model.lower().strip()
-                if "awais" in m_key or m_key in ("b", "model b", "model_b"):
-                    m_key = "awais1718"
-                elif "tan" in m_key or m_key in ("a", "model a", "model_a"):
-                    m_key = "tan"
+                m_key = "tan"
                 if m_key in AVAILABLE_MODELS and m_key != self.active_model_key:
                     self.active_model_key = m_key
                     m_info = AVAILABLE_MODELS[m_key]

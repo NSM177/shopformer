@@ -238,7 +238,7 @@ body {
    ========================================================================== */
 .main-grid-2col {
   display: grid;
-  grid-template-columns: minmax(0, 1.95fr) minmax(350px, 1fr);
+  grid-template-columns: minmax(0, 1.85fr) minmax(375px, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -364,14 +364,16 @@ body {
 }
 
 .btn-stop,
-.btn-outline {
+.btn-outline,
+.btn-neutral {
   background: #141c2c;
   border-color: #24334c;
   color: #e2e8f0;
 }
 
 .btn-stop:hover,
-.btn-outline:hover {
+.btn-outline:hover,
+.btn-neutral:hover {
   border-color: #475569;
   background: #1c273e;
   color: #ffffff;
@@ -818,7 +820,13 @@ body {
 .pending-left {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pending-left > div {
+  min-width: 0;
 }
 
 .mini-thumb {
@@ -853,6 +861,40 @@ body {
   color: var(--text-secondary);
   margin-top: 3px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pending-item .btn-blue {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  font-size: 0.82rem;
+}
+
+.model-badge-static {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-card-inner);
+  border: 1px solid #1e2d48;
+  border-radius: 9px;
+  padding: 9px 13px;
+  color: #f8fafc;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.model-badge-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  border-radius: 999px;
+  padding: 2px 8px;
 }
 
 /* ==========================================================================

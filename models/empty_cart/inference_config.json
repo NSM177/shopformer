@@ -1,0 +1,10 @@
+{
+  "weights": "best.pt",
+  "imgsz": 960,
+  "conf": 0.259,
+  "iou": 0.7,
+  "augment": true,
+  "classes": [
+    "empty_shelf"
+  ]
+}

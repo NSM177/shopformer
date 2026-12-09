@@ -31,7 +31,7 @@ export default function App() {
     fps: 0.0,
     people_count: 0,
     window_score: 0.0,
-    threshold: 0.5863,
+    threshold: 0.90,
     k: 3,
     cooldown_sec: 10,
     send_mqtt_alerts: true,
@@ -54,7 +54,7 @@ export default function App() {
   const [useDirectPort8001, setUseDirectPort8001] = useState(false);
 
   // Config controls state (synced from backend)
-  const [threshold, setThreshold] = useState(0.59);
+  const [threshold, setThreshold] = useState(0.90);
   const [detConf, setDetConf] = useState(0.35);
   const [kWindows, setKWindows] = useState(3);
   const [cooldownSec, setCooldownSec] = useState(10);
@@ -484,7 +484,7 @@ export default function App() {
     if (activeTab === 'alerts') {
       return {
         title: 'Cảnh báo',
-        subtitle: 'Xem clip, quyết định xác nhận hoặc bỏ qua, rồi mới khóa cửa nếu cần',
+        subtitle: 'Xem clip cảnh báo và quyết định xác nhận hoặc bỏ qua',
       };
     }
     if (activeTab === 'upload') {
@@ -493,10 +493,10 @@ export default function App() {
         subtitle: 'Tải một video, hệ thống tự phát hiện người và nhận diện hành vi nghi trộm',
       };
     }
-    if (activeTab === 'logs') {
+    if (activeTab === 'cart') {
       return {
-        title: 'Nhật ký cửa & Điều khiển Servo',
-        subtitle: 'Lịch sử phát lệnh đóng/mở cửa tự động và trạng thái phần cứng ESP32 (UTC+7)',
+        title: 'Giỏ hàng & Kệ hàng trống',
+        subtitle: 'Giám sát kệ/rổ hàng theo thời gian thực để báo nhân viên bổ sung kịp thời',
       };
     }
     return {

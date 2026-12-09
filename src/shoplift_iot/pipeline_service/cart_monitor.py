@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import json
 import logging
 from pathlib import Path
 import threading
@@ -26,7 +27,7 @@ class CartMonitorManager:
         self,
         project_root: Path | str = ".",
         model_path: str | Path = "models/empty_cart/best.pt",
-        conf_threshold: float = 0.35,
+        conf_threshold: float | None = None,
         imgsz: int | None = None,
     ) -> None:
         self.project_root = Path(project_root).resolve()
@@ -44,8 +45,22 @@ class CartMonitorManager:
             elif onnx_file.exists():
                 mp = onnx_file
         self.model_path = mp
-        self.conf_threshold = float(conf_threshold)
-        self.imgsz = int(imgsz) if imgsz is not None else (320 if is_rpi_or_arm() else 640)
+
+        # Nap inference_config.json neu co (imgsz, conf, iou, augment)
+        inf_cfg: dict[str, Any] = {}
+        cfg_file = mp.parent / "inference_config.json"
+        if cfg_file.exists():
+            try:
+                inf_cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            except Exception:
+                inf_cfg = {}
+
+        default_conf = float(inf_cfg.get("conf", 0.259))
+        self.conf_threshold = float(conf_threshold) if conf_threshold is not None else default_conf
+        self.iou_threshold = float(inf_cfg.get("iou", 0.7))
+        self.augment_image = bool(inf_cfg.get("augment", True))
+        default_imgsz = 320 if is_rpi_or_arm() else int(inf_cfg.get("imgsz", 960))
+        self.imgsz = int(imgsz) if imgsz is not None else default_imgsz
 
         self.model: Any | None = None
         self._model_lock = threading.Lock()
@@ -85,7 +100,9 @@ class CartMonitorManager:
             self.model = YOLO(str(self.model_path))
             logger.info("[cart] Nap model thanh cong. Classes: %s", getattr(self.model, "names", {}))
 
-    def detect_frame(self, frame: np.ndarray) -> tuple[np.ndarray, list[dict[str, Any]], float]:
+    def detect_frame(
+        self, frame: np.ndarray, augment: bool = False
+    ) -> tuple[np.ndarray, list[dict[str, Any]], float]:
         """Run YOLO inference on one BGR frame and return (annotated_bgr, detections, inf_ms)."""
         self._ensure_model_loaded()
         t0 = time.perf_counter()
@@ -93,6 +110,8 @@ class CartMonitorManager:
             frame,
             imgsz=self.imgsz,
             conf=self.conf_threshold,
+            iou=self.iou_threshold,
+            augment=augment,
             verbose=False,
         )
         inf_ms = (time.perf_counter() - t0) * 1000.0
@@ -165,7 +184,7 @@ class CartMonitorManager:
         if frame is None:
             raise ValueError("Khong the giai ma file anh. Hay chon anh .jpg, .png, .webp hop le.")
 
-        annotated, detections, inf_ms = self.detect_frame(frame)
+        annotated, detections, inf_ms = self.detect_frame(frame, augment=self.augment_image)
         ok, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
         img_b64 = base64.b64encode(buf.tobytes()).decode("ascii") if ok else ""
 
@@ -358,7 +377,7 @@ class CartMonitorManager:
                 fps_counter += 1
                 video_t = (frame_idx / fps) if is_file else (time.monotonic() - t_start)
 
-                annotated, detections, inf_ms = self.detect_frame(frame)
+                annotated, detections, inf_ms = self.detect_frame(frame, augment=self.augment_image)
                 empty_count = len(detections)
                 max_conf = max((d["conf"] for d in detections), default=0.0)
                 is_empty = empty_count > 0

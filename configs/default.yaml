@@ -81,9 +81,9 @@ evaluation:
 
 alerting:
   calibration_percentile: 99.0
-  default_threshold: 0.55
+  default_threshold: 0.90
   score_smooth_window: 2
-  consecutive_windows_k: 2
+  consecutive_windows_k: 3
   cooldown_seconds: 10.0
   wait_admin_seconds: 30.0
   auto_lock: false

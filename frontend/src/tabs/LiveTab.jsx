@@ -268,22 +268,14 @@ export default function LiveTab({ activeModel, activeTrackId, cooldownSec, curre
                       }}
                     />
                   </div>
-                  <div className="field-group">
+                  <div className="field-group" style={{ gridColumn: '1 / -1' }}>
                     <div className="field-label-row">
                       <span>Mô hình VideoMAE</span>
                     </div>
-                    <select
-                      className="select-input"
-                      value={activeModel}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setActiveModel(val);
-                        handleConfigUpdate(threshold, kWindows, cooldownSec, sendMqttAlert, detConf, val);
-                      }}
-                    >
-                      <option value="tan">Model A</option>
-                      <option value="awais1718">Model B</option>
-                    </select>
+                    <div className="model-badge-static">
+                      <span>Model A</span>
+                      <span className="model-badge-tag">Mặc định</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -330,7 +322,7 @@ export default function LiveTab({ activeModel, activeTrackId, cooldownSec, curre
                                 {ev.cam_id} · ID {ev.track_id}
                               </div>
                               <div className="pending-sub">
-                                {formatTimeOnly(ev.ts)} · điểm {Number(ev.score).toFixed(2)} / {Number(ev.threshold || threshold).toFixed(2)}
+                                {formatTimeOnly(ev.ts)} · {Number(ev.score).toFixed(2)} / {Number(ev.threshold || threshold).toFixed(2)}
                               </div>
                             </div>
                           </div>
@@ -397,23 +389,6 @@ export default function LiveTab({ activeModel, activeTrackId, cooldownSec, curre
                       </div>
                     </>
                   )}
-                  <div className="field-group">
-                    <div className="field-label-row">
-                      <span>Mô hình VideoMAE</span>
-                    </div>
-                    <select
-                      className="select-input"
-                      value={activeModel}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setActiveModel(val);
-                        handleConfigUpdate(threshold, kWindows, cooldownSec, sendMqttAlert, detConf, val);
-                      }}
-                    >
-                      <option value="tan">Model A</option>
-                      <option value="awais1718">Model B</option>
-                    </select>
-                  </div>
                 </div>
               </div>
             </div>

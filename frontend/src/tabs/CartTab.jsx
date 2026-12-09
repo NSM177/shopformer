@@ -5,7 +5,7 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
   const cartVideoInputRef = useRef(null);
   const cartImageInputRef = useRef(null);
 
-  const [cartConf, setCartConf] = useState(0.35);
+  const [cartConf, setCartConf] = useState(0.26);
   const [cartStreamNonce, setCartStreamNonce] = useState(() => Date.now());
   const [cartRtspUrl, setCartRtspUrl] = useState('http://host.docker.internal:8554/stream.mjpg');
   const [cartImageResult, setCartImageResult] = useState(null);
@@ -139,7 +139,7 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
             <div className="ui-card">
               <div className="card-header-row">
                 <div className="card-title">Luồng nhận diện giỏ hàng trống (best.pt)</div>
-                <div className="controls-inline">
+                <div className="controls-group">
                   <button
                     type="button"
                     className="btn btn-start"
@@ -150,7 +150,7 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
                   </button>
                   <button
                     type="button"
-                    className="btn btn-neutral"
+                    className="btn btn-outline"
                     disabled={cartBusy}
                     onClick={() => cartVideoInputRef.current?.click()}
                   >
@@ -176,7 +176,7 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
 
               <div className="video-viewport">
                 <div className="viewport-top-bar">
-                  <div className="cam-tag">
+                  <div className="live-indicator">
                     <span
                       className={`dot ${
                         cartStatus.running
@@ -189,14 +189,14 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
                     <span>
                       {cartStatus.running
                         ? cartStatus.is_empty
-                          ? `PHÁT HIỆN GIỎ TRỐNG (${cartStatus.empty_count})`
+                          ? `PHÁT HIỆN HẾT HÀNG (${cartStatus.empty_count})`
                           : 'ĐANG GIÁM SÁT · CÓ HÀNG'
                         : cartImageResult
                         ? 'KẾT QUẢ KIỂM TRA ẢNH'
                         : 'CHỜ LUỒNG GIỎ HÀNG'}
                     </span>
                   </div>
-                  <div className="cam-meta">
+                  <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>
                     {cartStatus.running
                       ? `${cartStatus.source_name || 'stream'} · ${Number(cartStatus.fps || 0).toFixed(1)} FPS · ${Number(cartStatus.inf_ms || 0).toFixed(0)} ms`
                       : cartImageResult
@@ -205,46 +205,74 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
                   </div>
                 </div>
 
-                {cartImageResult?.image_b64 ? (
-                  <img
-                    src={cartImageResult.image_b64}
-                    alt="Cart detection result"
-                    className="live-stream-img"
-                  />
-                ) : cartStatus.running ? (
-                  <img
-                    src={cartStreamUrl}
-                    alt="Cart live stream"
-                    className="live-stream-img"
-                  />
-                ) : (
-                  <div className="viewport-overlay-center">
-                    <div style={{ color: '#94a3b8', fontSize: '0.9rem', marginBottom: '10px', textAlign: 'center' }}>
-                      Chọn <strong>Webcam</strong>, <strong>Tải video</strong> hoặc <strong>Kiểm tra 1 ảnh</strong> để chạy model <code>best.pt</code>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-blue"
-                      onClick={() => handleStartCart('webcam')}
+                <div className="viewport-stage">
+                  {cartImageResult?.image_b64 ? (
+                    <img
+                      src={cartImageResult.image_b64}
+                      alt="Cart detection result"
+                      className="live-stream-img"
+                    />
+                  ) : cartStatus.running ? (
+                    <img
+                      src={cartStreamUrl}
+                      alt="Cart live stream"
+                      className="live-stream-img"
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '14px',
+                        padding: '32px 24px',
+                        textAlign: 'center',
+                      }}
                     >
-                      ▶ Bắt đầu từ Camera / Webcam
-                    </button>
-                  </div>
-                )}
+                      <div
+                        style={{
+                          width: '56px',
+                          height: '56px',
+                          borderRadius: '14px',
+                          background: 'rgba(59, 130, 246, 0.12)',
+                          border: '1px solid rgba(59, 130, 246, 0.25)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '1.5rem',
+                        }}
+                      >
+                        🛒
+                      </div>
+                      <div style={{ color: '#cbd5e1', fontSize: '0.94rem', maxWidth: '420px', lineHeight: 1.5 }}>
+                        Chọn <strong>Webcam</strong>, <strong>Tải video</strong>, <strong>Kiểm tra 1 ảnh</strong> hoặc nhập link camera bên dưới để chạy model <code>best.pt</code>.
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-blue"
+                        style={{ padding: '10px 22px', fontSize: '0.92rem' }}
+                        onClick={() => handleStartCart('webcam')}
+                      >
+                        ▶ Bắt đầu từ Camera / Webcam
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px', marginTop: '12px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '14px', alignItems: 'center' }}>
                 <input
                   type="text"
                   className="text-input"
                   style={{ flex: 1 }}
                   value={cartRtspUrl}
                   onChange={(e) => setCartRtspUrl(e.target.value)}
-                  placeholder="http://host.docker.internal:8554/stream.mjpg hoặc rtsp://..."
+                  placeholder="http://192.168.1.13:8554/stream.mjpg hoặc http://host.docker.internal:8554/stream.mjpg"
                 />
                 <button
                   type="button"
-                  className="btn btn-neutral"
+                  className="btn btn-blue"
                   disabled={cartBusy}
                   onClick={() => handleStartCart('rtsp')}
                 >

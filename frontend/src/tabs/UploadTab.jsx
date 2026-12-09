@@ -178,7 +178,7 @@ export default function UploadTab({ activeModel, analysisSpeed, cooldownSec, cur
               </div>
 
               {/* Real Progress Bar */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: '#94a3b8' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: '#94a3b8', marginTop: '12px', marginBottom: '6px' }}>
                 <span>Tiến độ phân tích</span>
                 <span style={{ color: '#f8fafc', fontWeight: 700 }}>{progressPct}%</span>
               </div>
@@ -332,18 +332,10 @@ export default function UploadTab({ activeModel, analysisSpeed, cooldownSec, cur
                 <div className="field-label-row">
                   <span>Mô hình VideoMAE</span>
                 </div>
-                <select
-                  className="select-input"
-                  value={activeModel}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setActiveModel(val);
-                    handleConfigUpdate(threshold, kWindows, cooldownSec, sendMqttAlert, detConf, val);
-                  }}
-                >
-                  <option value="tan">Model A</option>
-                  <option value="awais1718">Model B</option>
-                </select>
+                <div className="model-badge-static">
+                  <span>Model A</span>
+                  <span className="model-badge-tag">Mặc định</span>
+                </div>
               </div>
 
               <div className="field-group">
