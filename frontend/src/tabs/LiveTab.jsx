@@ -291,45 +291,7 @@ export default function LiveTab({ activeModel, activeTrackId, cooldownSec, curre
 
             {/* RIGHT COLUMN */}
             <div className="right-stack">
-              {/* Card 1: Điều khiển cửa ra vào */}
-              <div className="ui-card">
-                <div className="card-title" style={{ marginBottom: '14px' }}>
-                  Điều khiển cửa ra vào
-                </div>
-
-                <div className={`door-badge ${isDoorLocked ? 'locked' : 'unlocked'}`}>
-                  <span>{isDoorLocked ? `🔒 CỬA ĐANG KHÓA (Servo 90° · TTL ${remainingTtl}s)` : '🔓 CỬA ĐANG MỞ (Servo 0°)'}</span>
-                </div>
-
-                <div className="door-meta-line" style={{ marginBottom: '14px' }}>
-                  Tự khóa: TẮT (yêu cầu admin duyệt) · Sự kiện: {doorData?.door_status?.event_id ? shortEventId(doorData.door_status.event_id) : '—'}
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' }}>
-                  <button
-                    type="button"
-                    className="btn btn-red"
-                    style={{ padding: '12px 14px', fontSize: '0.9rem', borderRadius: '10px', fontWeight: 700 }}
-                    onClick={() => setShowLockModal(true)}
-                  >
-                    Khóa cửa (45s)
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-start"
-                    style={{ padding: '12px 14px', fontSize: '0.9rem', borderRadius: '10px', fontWeight: 700 }}
-                    onClick={() => handleDoorCommand('unlock', 'Mở cửa ưu tiên', selectedEvent?.event_id, 0)}
-                  >
-                    Mở cửa ngay
-                  </button>
-                </div>
-
-                <div className="amber-note-box">
-                  Lệnh khóa luôn có thời hạn 45 giây rồi tự mở. Mất kết nối thì cửa về trạng thái mở. Nút mở cửa luôn được ưu tiên.
-                </div>
-              </div>
-
-              {/* Card 2: Cảnh báo cần người xem xét */}
+              {/* Cảnh báo cần người xem xét */}
               <div className="ui-card">
                 <div className="card-header-row">
                   <div className="card-title">Cảnh báo cần người xem xét ({pendingEvents.length || 2})</div>
@@ -482,71 +444,6 @@ export default function LiveTab({ activeModel, activeTrackId, cooldownSec, curre
               <div className="kpi-value" style={{ color: '#34d399' }}>
                 100%
               </div>
-            </div>
-          </div>
-
-          {/* Nhật ký lệnh cửa (giờ Việt Nam, UTC+7) */}
-          <div className="ui-card" style={{ marginTop: '20px' }}>
-            <div className="card-title" style={{ marginBottom: '14px' }}>
-              Nhật ký cửa gần đây
-            </div>
-            <div className="logs-table-wrap">
-              <table className="logs-table">
-                <thead>
-                  <tr>
-                    <th>Thời gian</th>
-                    <th>Người phát lệnh</th>
-                    <th>Hành động</th>
-                    <th>Event ID</th>
-                    <th>TTL</th>
-                    <th>Lý do</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(doorData.logs || []).length > 0 ? (
-                    (doorData.logs || []).slice(0, 10).map((row, idx) => {
-                      const isLock = String(row.action).toLowerCase() === 'lock';
-                      return (
-                        <tr key={row.id || idx}>
-                          <td>{formatDateTimeVN(row.ts)}</td>
-                          <td>{row.actor || 'admin_dashboard'}</td>
-                          <td>
-                            <span className={`action-tag ${isLock ? 'lock' : 'unlock'}`}>
-                              {isLock ? 'LOCK' : 'UNLOCK'}
-                            </span>
-                          </td>
-                          <td>{shortEventId(row.event_id)}</td>
-                          <td>{row.ttl_sec ?? 0} s</td>
-                          <td>{row.reason || '—'}</td>
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <>
-                      <tr>
-                        <td>00:12:45</td>
-                        <td>admin_01</td>
-                        <td>
-                          <span className="action-tag lock">LOCK</span>
-                        </td>
-                        <td>evt_c8f2...</td>
-                        <td>45 s</td>
-                        <td>Khóa cửa xác nhận ID 5 nghi trộm</td>
-                      </tr>
-                      <tr>
-                        <td>00:13:30</td>
-                        <td>system</td>
-                        <td>
-                          <span className="action-tag unlock">UNLOCK</span>
-                        </td>
-                        <td>evt_c8f2...</td>
-                        <td>0 s</td>
-                        <td>Hết hạn TTL (45s) tự động mở cửa</td>
-                      </tr>
-                    </>
-                  )}
-                </tbody>
-              </table>
             </div>
           </div>
         </>

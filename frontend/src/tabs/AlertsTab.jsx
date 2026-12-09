@@ -237,61 +237,7 @@ export default function AlertsTab({ alertFilter, clipTime, confirmedEvents, even
                     >
                       Bỏ qua (báo nhầm)
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-amber"
-                      onClick={() => setShowInlineConfirm(true)}
-                    >
-                      Khóa cửa 45 giây
-                    </button>
                   </div>
-
-                  <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
-                    Chỉ admin mới khóa được cửa. Mỗi lần khóa đều có hộp xác nhận bên dưới và được ghi vào nhật ký.
-                  </div>
-
-                  {showInlineConfirm && (
-                    <div className="confirm-lock-box">
-                      <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
-                        Xác nhận khóa cửa ra vào?
-                      </div>
-                      <div style={{ fontSize: '0.84rem', color: '#cbd5e1', marginBottom: '14px' }}>
-                        Cửa sẽ khóa trong 45 giây rồi tự mở. Bạn có thể bấm Mở cửa bất cứ lúc nào. Hãy chắc chắn có người ở gần cửa để xử lý.
-                      </div>
-
-                      <div className="field-group" style={{ marginBottom: '14px' }}>
-                        <label style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                          Lý do (ghi vào nhật ký)
-                        </label>
-                        <input
-                          type="text"
-                          className="text-input"
-                          value={lockReason}
-                          onChange={(e) => setLockReason(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="controls-group">
-                        <button
-                          type="button"
-                          className="btn btn-red"
-                          onClick={() => {
-                            handleDecision(selectedEvent, 'confirmed');
-                            handleDoorCommand('lock', lockReason, selectedEvent.event_id, 45);
-                          }}
-                        >
-                          Khóa cửa
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => setShowInlineConfirm(false)}
-                        >
-                          Hủy
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               </>
             )}

@@ -377,6 +377,7 @@ class CartMonitorManager:
                     cur_fps = self.fps
 
                 with self._state_lock:
+                    was_empty = self.is_empty
                     self.fps = cur_fps
                     self.inf_ms = inf_ms
                     self.is_empty = is_empty
@@ -384,6 +385,12 @@ class CartMonitorManager:
                     self.max_conf = max_conf
                     self.detections = detections
                     self.state = "EMPTY_DETECTED" if is_empty else "RUNNING"
+                if is_empty and not was_empty:
+                    logger.info(
+                        "[THÔNG BÁO NHÂN VIÊN] Giỏ/kệ hàng hết hàng, cần bổ sung! (so_vung=%d, max_conf=%.2f)",
+                        empty_count,
+                        max_conf,
+                    )
                     self.current_time_sec = video_t
                     if is_file and total_frames > 0:
                         self.duration_sec = total_frames / fps

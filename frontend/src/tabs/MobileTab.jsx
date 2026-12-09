@@ -68,44 +68,14 @@ export default function MobileTab({ currentScore, handleDecision, handleDoorComm
             </div>
           </div>
 
-          {/* Door Status Card */}
-          <div className="ui-card" style={{ marginBottom: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-              <span style={{ fontSize: '1.05rem', fontWeight: 700 }}>Cửa ra vào</span>
-              <span className={`door-badge ${isDoorLocked ? 'locked' : 'unlocked'}`} style={{ marginBottom: 0 }}>
-                {isDoorLocked ? `🔒 ĐANG KHÓA (${remainingTtl}s)` : '🔓 ĐANG MỞ (0°)'}
-              </span>
-            </div>
-            <div style={{ fontSize: '0.85rem', color: '#94a3b8', lineHeight: 1.5 }}>
-              Khóa luôn có thời hạn 45 giây rồi tự mở. Nút mở cửa luôn ưu tiên.
-            </div>
-          </div>
-
-          {/* Mobile Sticky Bottom Buttons */}
-          <button
-            type="button"
-            className="btn-red-full"
-            style={{ padding: '16px', fontSize: '1.05rem', borderRadius: '14px', marginBottom: '12px' }}
-            onClick={() =>
-              handleDoorCommand(
-                'lock',
-                `Mobile admin khóa cửa (${selectedEvent?.cam_id || 'cam_01'})`,
-                selectedEvent?.event_id,
-                45
-              )
-            }
-          >
-            Khóa cửa 45 giây
-          </button>
-
           <div className="kpi-row-2" style={{ marginBottom: 0 }}>
             <button
               type="button"
               className="btn-green-full"
               style={{ marginBottom: 0, padding: '15px', fontSize: '1rem', borderRadius: '14px' }}
-              onClick={() => handleDoorCommand('unlock', 'Mobile admin mở cửa', selectedEvent?.event_id, 0)}
+              onClick={() => selectedEvent && handleDecision(selectedEvent, 'confirmed')}
             >
-              Mở cửa
+              Xác nhận có trộm
             </button>
             <button
               type="button"

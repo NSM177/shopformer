@@ -24,4 +24,5 @@ _to_delete/
 .playwright-mcp/
 frontend/node_modules/
 rpi4_deploy/
+datatest/
 

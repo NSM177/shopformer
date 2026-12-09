@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
+import { playEmptyCartSound } from '../utils/alertAudio';
 
 export default function CartTab({ cartStatus, useDirectPort8001 }) {
   const cartVideoInputRef = useRef(null);
@@ -96,6 +97,7 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
       if (res.ok) {
         const data = await res.json();
         setCartImageResult(data);
+        if (data.is_empty) playEmptyCartSound();
       } else {
         const err = await res.json().catch(() => ({}));
         window.alert(`Kiểm tra ảnh thất bại: ${err.detail || res.status}`);
@@ -287,7 +289,7 @@ export default function CartTab({ cartStatus, useDirectPort8001 }) {
                         textAlign: 'center',
                       }}
                     >
-                      {isEmpty ? `⚠ GIỎ HÀNG TRỐNG (${count} vùng)` : '✓ CÓ HÀNG / BÌNH THƯỜNG'}
+                      {isEmpty ? `📦 HẾT HÀNG — BÁO NHÂN VIÊN BỔ SUNG (${count} vùng)` : '✓ CÓ HÀNG / BÌNH THƯỜNG'}
                     </div>
 
                     <div className="kpi-row-4" style={{ gridTemplateColumns: 'repeat(2, 1fr)', marginBottom: '14px' }}>

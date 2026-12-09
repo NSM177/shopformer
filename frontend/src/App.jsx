@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { PRESET_VIDEOS, formatTimeOnly, formatDateTimeVN, formatSecMMSS, shortEventId, clipFileName } from './utils/format';
+import { playEmptyCartSound, playTheftAlertSound, unlockAudio } from './utils/alertAudio';
 import LiveTab from './tabs/LiveTab';
 import AlertsTab from './tabs/AlertsTab';
 import UploadTab from './tabs/UploadTab';
@@ -74,6 +75,22 @@ export default function App() {
 
   const fileInputRef = useRef(null);
   const videoClipRef = useRef(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [alertBanner, setAlertBanner] = useState(null); // { type: 'theft' | 'empty', title, detail }
+  const soundEnabledRef = useRef(true);
+  const lastEventIdRef = useRef(null);
+  const lastPipeStateRef = useRef('IDLE');
+  const lastCartEmptyRef = useRef(false);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    const onFirstClick = () => unlockAudio();
+    window.addEventListener('pointerdown', onFirstClick, { once: true });
+    return () => window.removeEventListener('pointerdown', onFirstClick);
+  }, []);
   // Empty Cart Monitor state
   const [cartStatus, setCartStatus] = useState({
     running: false,
@@ -120,6 +137,17 @@ export default function App() {
         if (evRes.status === 'fulfilled' && evRes.value.ok) {
           const data = await evRes.value.json();
           if (Array.isArray(data.events)) {
+            const topId = data.events[0]?.event_id || '';
+            if (lastEventIdRef.current !== null && topId && topId !== lastEventIdRef.current) {
+              const ev0 = data.events[0];
+              setAlertBanner({
+                type: 'theft',
+                title: 'CẢNH BÁO: PHÁT HIỆN CÓ TRỘM!',
+                detail: `${ev0.cam_id || 'cam_01'} · ID ${ev0.track_id} · Điểm ${Number(ev0.score || 0).toFixed(2)}`,
+              });
+              if (soundEnabledRef.current) playTheftAlertSound();
+            }
+            lastEventIdRef.current = topId;
             setEvents(data.events);
           }
         }
@@ -131,6 +159,15 @@ export default function App() {
 
         if (pipeRes.status === 'fulfilled' && pipeRes.value.ok) {
           const data = await pipeRes.value.json();
+          if (data.state === 'ALERT' && lastPipeStateRef.current !== 'ALERT') {
+            setAlertBanner({
+              type: 'theft',
+              title: 'CẢNH BÁO: PHÁT HIỆN CÓ TRỘM!',
+              detail: `${data.cam_id || 'cam_01'} · Điểm ${Number(data.window_score || 0).toFixed(2)} / ${Number(data.threshold || 0).toFixed(2)}`,
+            });
+            if (soundEnabledRef.current) playTheftAlertSound();
+          }
+          lastPipeStateRef.current = data.state || 'IDLE';
           setPipelineStatus((prev) => ({ ...prev, ...data }));
           if (!configSynced && typeof data.threshold === 'number') {
             setThreshold(Number(data.threshold.toFixed(2)));
@@ -161,6 +198,16 @@ export default function App() {
 
         if (cartRes.status === 'fulfilled' && cartRes.value.ok) {
           const data = await cartRes.value.json();
+          const isNowEmpty = Boolean(data.running && data.is_empty);
+          if (isNowEmpty && !lastCartEmptyRef.current) {
+            setAlertBanner({
+              type: 'empty',
+              title: 'THÔNG BÁO NHÂN VIÊN: GIỎ / KỆ HÀNG ĐÃ HẾT HÀNG!',
+              detail: `Phát hiện ${data.empty_count || 1} vùng trống (tin cậy ${Number(data.max_conf || 0).toFixed(2)}) — Cần nhân viên bổ sung hàng.`,
+            });
+            if (soundEnabledRef.current) playEmptyCartSound();
+          }
+          lastCartEmptyRef.current = isNowEmpty;
           setCartStatus((prev) => ({ ...prev, ...data }));
         }
       } catch (_err) {
@@ -653,6 +700,17 @@ export default function App() {
           </div>
           <button
             type="button"
+            className="status-pill clickable"
+            onClick={() => {
+              unlockAudio();
+              setSoundEnabled((v) => !v);
+            }}
+            title="Bật/tắt âm thanh cảnh báo có trộm và hết hàng"
+          >
+            <span>{soundEnabled ? '🔊 Âm thanh: BẬT' : '🔇 Âm thanh: TẮT'}</span>
+          </button>
+          <button
+            type="button"
             className={`status-pill clickable ${activeTab === 'mobile' ? 'active-mobile' : ''}`}
             onClick={() => setActiveTab(activeTab === 'mobile' ? 'live' : 'mobile')}
           >
@@ -686,19 +744,49 @@ export default function App() {
         </button>
         <button
           type="button"
-          className={`nav-tab ${activeTab === 'logs' ? 'active' : ''}`}
-          onClick={() => setActiveTab('logs')}
-        >
-          Nhật ký cửa
-        </button>
-        <button
-          type="button"
           className={`nav-tab ${activeTab === 'cart' ? 'active' : ''}`}
           onClick={() => setActiveTab('cart')}
         >
           Giỏ hàng trống {cartStatus.running && cartStatus.is_empty ? '●' : ''}
         </button>
       </nav>
+
+      {alertBanner && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '12px 16px',
+            marginBottom: '14px',
+            borderRadius: '10px',
+            background: alertBanner.type === 'theft' ? 'rgba(220, 38, 38, 0.20)' : 'rgba(245, 158, 11, 0.18)',
+            border: `1px solid ${alertBanner.type === 'theft' ? '#ef4444' : '#f59e0b'}`,
+            color: alertBanner.type === 'theft' ? '#fecaca' : '#fde68a',
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
+              {alertBanner.type === 'theft' ? '🚨 ' : '📦 '}
+              {alertBanner.title}
+            </div>
+            <div style={{ fontSize: '0.84rem', opacity: 0.92, marginTop: '2px' }}>{alertBanner.detail}</div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn-neutral"
+              onClick={() => setActiveTab(alertBanner.type === 'theft' ? 'alerts' : 'cart')}
+            >
+              {alertBanner.type === 'theft' ? 'Xem cảnh báo' : 'Mở Giỏ hàng'}
+            </button>
+            <button type="button" className="btn btn-stop" onClick={() => setAlertBanner(null)}>
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
 
       {activeTab === 'live' && (
         <LiveTab activeModel={activeModel} activeTrackId={activeTrackId} cooldownSec={cooldownSec} currentScore={currentScore} detConf={detConf} doorData={doorData} handleConfigUpdate={handleConfigUpdate} handleDoorCommand={handleDoorCommand} handleStartPipeline={handleStartPipeline} handleStopPipeline={handleStopPipeline} isDoorLocked={isDoorLocked} kWindows={kWindows} liveChartPoints={liveChartPoints} pendingEvents={pendingEvents} pipelineStatus={pipelineStatus} remainingTtl={remainingTtl} renderLineChart={renderLineChart} selectedEvent={selectedEvent} selectedVideoPath={selectedVideoPath} sendMqttAlert={sendMqttAlert} setActiveModel={setActiveModel} setActiveTab={setActiveTab} setCooldownSec={setCooldownSec} setDetConf={setDetConf} setKWindows={setKWindows} setSelectedEventId={setSelectedEventId} setShowLockModal={setShowLockModal} setShowSourceModal={setShowSourceModal} setSourceMode={setSourceMode} setThreshold={setThreshold} setUseDirectPort8001={setUseDirectPort8001} sourceMode={sourceMode} streamUrl={streamUrl} threshold={threshold} totalCount={totalCount} useDirectPort8001={useDirectPort8001} />

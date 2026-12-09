@@ -730,7 +730,7 @@ class PipelineManager:
             run.total_alerts += 1
             run.alert_times.append(round(win_t, 2))
             msg = out.alert_event.to_dict()
-            logger.info(">>> CẢNH BÁO nghi vấn (async): %s", msg)
+            logger.info(">>> CẢNH BÁO: PHÁT HIỆN CÓ TRỘM! %s", msg)
             self._publish_alert(run.alert_topic, msg)
 
         with self._state_lock:
